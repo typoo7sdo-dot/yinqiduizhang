@@ -1,5 +1,5 @@
 //! Build independent source groups before looking at any amounts.
-use super::{Check, NextAction};
+use super::{intraday, Check, NextAction};
 use crate::{norm, Record, Task};
 use std::{collections::BTreeMap, path::Path};
 
@@ -43,31 +43,54 @@ pub(super) struct Sources<'a> {
     rows: Vec<&'a Record>,
     banks: Vec<&'a Record>,
     forms: Vec<&'a Record>,
+    proposal: Option<intraday::Proposal>,
+    combined: Option<&'a crate::combined::Link>,
 }
 
 pub(super) fn groups(task: &Task) -> impl Iterator<Item = Sources<'_>> {
     let mut groups = BTreeMap::new();
+    let mut proposals = intraday::pairs(task);
+    let mut membership = BTreeMap::new();
+    for link in task.combined.iter().filter(|l| l.current(task)) {
+        if let Some(form) = task.rows.iter().find(|f| f.id == link.group.form_id) {
+            for id in link.group.bank_ids.iter().chain([&form.id]) {
+                membership.insert(id.as_str(), (form, link));
+            }
+        }
+    }
     for r in task.rows.iter().filter(|r| r.state != "excluded") {
         let d = &task.docs[r.source];
+        // Only project the peer's identity for grouping. The source record
+        // remains untouched until a reviewer explicitly adopts the values.
+        let pair = proposals.remove(r.id.as_str());
+        let combined = membership.get(r.id.as_str()).copied();
+        let key = combined
+            .map(|(f, _)| f)
+            .unwrap_or_else(|| pair.as_ref().map_or(r, |(form, _)| *form));
         // Incomplete identities must not silently coalesce into a new account.
-        let identity = if r.account.trim().is_empty() || r.currency.is_empty() || r.date.is_empty()
-        {
-            r.id.as_str()
-        } else {
-            ""
-        };
-        groups
+        let identity =
+            if key.account.trim().is_empty() || key.currency.is_empty() || key.date.is_empty() {
+                r.id.as_str()
+            } else {
+                ""
+            };
+        let (rows, proposal) = groups
             .entry((
                 norm(&d.company),
-                norm(&r.account),
-                norm(&r.currency),
-                &r.date,
+                norm(&key.account),
+                norm(&key.currency),
+                &key.date,
                 identity,
+                combined.map(|(form, _)| form.id.as_str()),
             ))
-            .or_insert_with(Vec::new)
-            .push(r);
+            .or_insert_with(|| (Vec::new(), None));
+        rows.push(r);
+        if let Some((_, evidence)) = pair {
+            *proposal = Some(evidence);
+        }
     }
-    groups.into_values().map(|rows| {
+    groups.into_values().map(move |(rows, proposal)| {
+        let combined = membership.get(rows[0].id.as_str()).map(|(_, link)| *link);
         let (banks, forms) = rows
             .iter()
             .copied()
@@ -77,6 +100,8 @@ pub(super) fn groups(task: &Task) -> impl Iterator<Item = Sources<'_>> {
             rows,
             banks,
             forms,
+            proposal,
+            combined,
         }
     })
 }
@@ -98,8 +123,14 @@ impl Sources<'_> {
         };
         let bank = unique(&self.banks);
         let form = unique(&self.forms);
-        let anchor = bank.or(form).unwrap_or(self.rows[0]);
+        let anchor = if self.proposal.is_some() {
+            form
+        } else {
+            bank.or(form)
+        }
+        .unwrap_or(self.rows[0]);
         let mut c = Check {
+            intraday: self.proposal.clone(),
             company: self.task.docs[self.rows[0].source].company.clone(),
             bank: anchor.bank.clone(),
             account: anchor.account.clone(),
@@ -119,6 +150,37 @@ impl Sources<'_> {
                 .join(" / "),
             ..Default::default()
         };
+        if let Some(link) = self.combined {
+            let parts = self
+                .banks
+                .iter()
+                .map(|b| {
+                    c.combined_accounts.push(b.account.clone());
+                    let value = b.amounts.first().cloned().unwrap_or_default();
+                    c.combined_balances.push(value.clone());
+                    let origin = if link.adopted(&b.id) {
+                        "（已核实期初报表口径）"
+                    } else {
+                        ""
+                    };
+                    format!("{} {}{}", b.account, value, origin)
+                })
+                .collect::<Vec<_>>();
+            c.statement = crate::combined::sum(c.combined_balances.iter().map(String::as_str))
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            if !c.note.is_empty() {
+                c.note.push_str(" / ");
+            }
+            c.note.push_str(&format!(
+                "本月合并对账 · {} = {} {} · {} · {}",
+                parts.join(" + "),
+                c.currency,
+                c.statement,
+                link.group.note,
+                link.at
+            ));
+        }
         if let Some(b) = bank {
             c.statement = b.amounts.first().cloned().unwrap_or_default();
             if self.forms.is_empty() {
@@ -159,13 +221,39 @@ impl Sources<'_> {
     /// A correction can change group membership, so resolve conflicts and
     /// review sources before asking for missing documents.
     pub fn blocker(&self, c: &mut Check) -> Option<NextAction> {
+        if let Some(link) = self.combined {
+            if self.task.rows.iter().any(|r| {
+                r.state != "excluded"
+                    && !link.contains(&r.id)
+                    && self.task.docs[r.source].selected
+                    && norm(&r.currency) == norm(&c.currency)
+                    && self
+                        .banks
+                        .iter()
+                        .any(|b| norm(&b.account) == norm(&r.account))
+            }) {
+                c.why("合并成员另有同账号同币种的原件，请先解除合并并核实来源");
+                return Some(NextAction::Conflict);
+            }
+        }
+        if self.combined.is_none() && unique(&self.forms).is_some_and(|f| f.allocation.is_some()) {
+            c.why("调节表备注列出多个银行账户，请在「合并对账」中核实分项和合计");
+            return Some(NextAction::Review);
+        }
+        if let Some(p) = &self.proposal {
+            c.why(format!("已按完整账号配对，币种与截止日来自调节表。{} 日间报告的可用余额 {} 与调节表银行余额{}，请核实月末账面余额", p.report_date, p.available, if p.agrees { "相同" } else { "不符" }));
+            return Some(NextAction::Review);
+        }
         if self.banks.is_empty() {
             c.why("未匹配到银行原始对账单，不能用调节表的银行余额代替")
         }
         let conflict = self.rows.iter().any(|r| !r.conflict.is_empty());
         for (name, records) in [("银行对账单", &self.banks), ("余额调节表", &self.forms)]
         {
-            if records.is_empty() || (records.len() == 1 && records[0].conflict.is_empty()) {
+            if records.is_empty()
+                || ((records.len() == 1 || self.combined.is_some())
+                    && records.iter().all(|r| r.conflict.is_empty()))
+            {
                 continue;
             }
             let count = records.len().max(records[0].conflict.len() + 1);
@@ -214,7 +302,10 @@ impl Sources<'_> {
                 b.bank, f.bank
             ));
         }
-        let action = if conflict || self.banks.len() > 1 || self.forms.len() > 1 {
+        let action = if conflict
+            || (self.combined.is_none() && self.banks.len() > 1)
+            || self.forms.len() > 1
+        {
             NextAction::Conflict
         } else if unreviewed || invalid || bank_discrepancy.is_some() {
             NextAction::Review

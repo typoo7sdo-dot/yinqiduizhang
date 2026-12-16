@@ -8,7 +8,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-pub(super) fn extension(path: &Path) -> &str {
+pub(crate) fn extension(path: &Path) -> &str {
     path.extension().and_then(|s| s.to_str()).unwrap_or("")
 }
 
@@ -30,7 +30,7 @@ fn source(path: &Path) -> Res<File> {
     Ok(file)
 }
 
-pub(super) fn digest(path: &Path) -> Res<String> {
+pub(crate) fn digest(path: &Path) -> Res<String> {
     let mut input = source(path)?;
     let mut hasher = blake3::Hasher::new();
     io::copy(&mut input, &mut hasher).map_err(err)?;
@@ -39,7 +39,7 @@ pub(super) fn digest(path: &Path) -> Res<String> {
 
 fn verify(path: &Path, hash: &str) -> Res<()> {
     if digest(path)? != hash {
-        return Err("文件指纹不一致，请确认原件是否发生变更，并重新选择".into());
+        return Err("文件指纹不一致。「重新关联」只用于同一份原件。若已换新版，请在文件清单选择「替换文件」或「使用新版本」".into());
     }
     Ok(())
 }
@@ -87,7 +87,7 @@ impl Batch {
             .docs
             .iter()
             .enumerate()
-            .filter(|(index, _)| Some(*index) != replacing)
+            .filter(|(index, d)| d.selected && Some(*index) != replacing)
             .map(|(_, d)| d.path.to_lowercase())
             .collect();
         Ok(Self {

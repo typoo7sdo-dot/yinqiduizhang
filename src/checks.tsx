@@ -7,6 +7,7 @@ import {
   RotateCcw,
   Files,
   Link2,
+  Combine,
 } from "lucide-react";
 import { Task, Row, money } from "./data";
 import {
@@ -25,6 +26,7 @@ import {
 } from "./workspace";
 import { Badge, CheckDetail } from "./check-detail";
 import { ManualMatch, type ManualData } from "./manual-match";
+import { Combined, type CombinedData } from "./combined";
 import "./checks.css";
 export function sourceKind(c: Check) {
   return c.banks.length
@@ -42,6 +44,7 @@ type Props = {
   task: Task;
   items: Check[];
   manual: ManualData;
+  combined?: CombinedData;
   search: SearchState;
   change: (v: SearchState) => void;
   setTask: (value: Task) => void;
@@ -55,6 +58,7 @@ export function Checks({
   task,
   items,
   manual,
+  combined,
   search,
   change,
   setTask,
@@ -64,6 +68,11 @@ export function Checks({
   const { company, status, action, text, focus, source } = search;
   const table = useRef<HTMLDivElement>(null);
   const [manualInitial, startManual] = useState<string>();
+  const [combining, combine] = useState<string>();
+  const proposed = combined?.groups.filter((g) => !g.confirmed) ?? [];
+  const suggestedIds = new Set(
+    proposed.flatMap((g) => [g.form_id, ...g.bank_ids]),
+  );
 
   const chosen = focus
     .map((id) => items.find((c) => groupRows(c).includes(id)))
@@ -79,7 +88,14 @@ export function Checks({
     (c) =>
       (!company || companyKey(c.company) === company) &&
       (!source || source === sourceKind(c)) &&
-      [c.bank, c.account, c.currency, c.reason, c.company]
+      [
+        c.bank,
+        c.account,
+        ...(c.combined_accounts ?? []),
+        c.currency,
+        c.reason,
+        c.company,
+      ]
         .join(" ")
         .toUpperCase()
         .includes(text.trim().toUpperCase()),
@@ -119,7 +135,22 @@ export function Checks({
   useLayoutEffect(() => {
     if (table.current) table.current.scrollTop = search.scroll;
     current.current?.scrollIntoView({ block: "nearest" });
-  }, [selected, search.scroll, manualInitial]);
+  }, [selected, search.scroll, manualInitial, combining]);
+  if (combined && combining !== undefined)
+    return (
+      <Combined
+        task={task}
+        data={combined}
+        initial={combining}
+        close={() => combine(undefined)}
+        setEditing={setEditing}
+        saved={(next, form) => {
+          combine(undefined);
+          change({ ...initialSearch, focus: [form] });
+          setTask(next);
+        }}
+      />
+    );
   if (manualInitial !== undefined)
     return (
       <ManualMatch
@@ -135,6 +166,12 @@ export function Checks({
       />
     );
   if (chosen) {
+    const combinedId =
+      groupRows(chosen).find((id) =>
+        combined?.groups.some(
+          (g) => g.form_id === id || g.bank_ids.includes(id),
+        ),
+      ) ?? chosen.forms.find((id) => combined?.forms.some((f) => f.id === id));
     const matchId = groupRows(chosen).find(
       (id) =>
         manual.banks.includes(id) ||
@@ -177,7 +214,10 @@ export function Checks({
                   <small>{c.currency || "—"}</small>
                 </span>
                 <small>
-                  {c.bank || "银行待核实"}　{c.account || "账号待核实"}
+                  {c.bank || "银行待核实"}　
+                  {c.combined_accounts?.length
+                    ? c.combined_accounts.join(" + ")
+                    : c.account || "账号待核实"}
                 </small>
                 <span>
                   <i className={"dot dot" + statuses.indexOf(c.status)} />
@@ -191,6 +231,8 @@ export function Checks({
         <CheckDetail
           key={selected + task.updated}
           c={chosen}
+          combinedAction={combinedId ? () => combine(combinedId) : undefined}
+          proposed={groupRows(chosen).some((id) => suggestedIds.has(id))}
           manualAction={matchId ? () => startManual(matchId) : undefined}
           task={task}
           setTask={setTask}
@@ -222,6 +264,11 @@ export function Checks({
           <Button icon={<Files size={16} />} onClick={append}>
             补充单据
           </Button>
+          {combined && (
+            <Button icon={<Combine size={16} />} onClick={() => combine("")}>
+              合并对账{proposed.length ? " · " + proposed.length : ""}
+            </Button>
+          )}
           <Button
             type="primary"
             icon={<Link2 size={16} />}
@@ -341,15 +388,41 @@ export function Checks({
                   </td>
                   <td>
                     {c.account || "账号待核实"}
+                    {!!c.combined_accounts?.length && (
+                      <small title={c.combined_accounts.join(" + ")}>
+                        合并 {c.banks.length} 户
+                      </small>
+                    )}
+                    {text.trim() &&
+                      c.combined_accounts
+                        ?.filter(
+                          (a) =>
+                            a !== c.account &&
+                            a.toUpperCase().includes(text.trim().toUpperCase()),
+                        )
+                        .map((a) => <small key={a}>{a}</small>)}
                     <small>
                       {c.currency || "币种待核实"} · {c.date || "日期待核实"}
                     </small>
                   </td>
                   <td className="num">{money(c.journal)}</td>
-                  <td className="num">{money(c.statement)}</td>
+                  <td className="num">
+                    {c.intraday ? (
+                      <>
+                        {money(c.intraday.available)}
+                        <small className="warn">可用余额候选</small>
+                      </>
+                    ) : (
+                      money(c.statement)
+                    )}
+                  </td>
                   <td className="num">{money(c.initial_diff)}</td>
                   <td>
                     <Badge item={c} />
+                    {groupRows(c).some((id) => suggestedIds.has(id)) && (
+                      <small className="warn">有合并建议</small>
+                    )}
+                    {c.intraday && <small>已按账号配对</small>}
                     {c.banks.some((id) => matched.has(id)) && (
                       <small>已手工匹配</small>
                     )}

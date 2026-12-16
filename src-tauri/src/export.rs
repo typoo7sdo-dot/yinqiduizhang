@@ -34,6 +34,9 @@ pub fn workbook(task: &Task) -> Result<Vec<u8>, String> {
     let mut seen = HashSet::new();
     for r in task.rows.iter().filter(|r| r.ready()) {
         let doc = task.docs.get(r.source).ok_or("待导出记录缺少原件索引")?;
+        if doc.pending_replace {
+            continue;
+        }
         let errors = r.validate(crate::scope::valid_cutoff(task, r), &doc.kind);
         if !errors.is_empty() {
             return Err(format!(

@@ -23,6 +23,7 @@ import {
   money,
   monthEnd,
   revision,
+  compareAmounts,
   state,
   labels,
   titles,
@@ -98,29 +99,6 @@ function compatible(t: Task, b: Row, f: Row) {
     (!norm(b.currency) ||
       !norm(f.currency) ||
       norm(b.currency) === norm(f.currency))
-  );
-}
-
-// Keep the source precision, including amounts too large for Number.
-function difference(a: string, b: string) {
-  const read = (raw: string) =>
-    /^([+-]?(?:\d+|\d{1,3}(?:,\d{3})+))(?:\.(\d+))?$/.exec(raw.trim());
-  const l = read(a),
-    r = read(b);
-  if (!l || !r) return;
-  const precision = Math.max(l[2]?.length || 0, r[2]?.length || 0);
-  const scaled = (v: RegExpExecArray) =>
-    BigInt(v[1].replaceAll(",", "") + (v[2] || "").padEnd(precision, "0"));
-  const delta = scaled(l) - scaled(r);
-  if (!delta) return "0";
-  const digits = (delta < 0n ? -delta : delta)
-    .toString()
-    .padStart(precision + 1, "0");
-  return (
-    (delta < 0n ? "-" : "") +
-    (precision
-      ? digits.slice(0, -precision) + "." + digits.slice(-precision)
-      : digits)
   );
 }
 
@@ -452,7 +430,7 @@ function Verify({
   if (warning && !issues.length) issues.push("历史信息需复核");
   const left = b.amounts?.[0] || "",
     right = f.amounts?.[1] || "";
-  const delta = difference(left, right);
+  const delta = compareAmounts([left], right)?.difference;
   const validDate = v.date === expected || v.date === end;
   const validCurrency =
     /^[A-Z]{3}$/.test(v.currency) && !["XXX", "UNK"].includes(v.currency);
@@ -631,7 +609,7 @@ function Verify({
           </label>
           <small>
             {remember
-              ? "仅在本项目后续月份推荐，余额和日期每月重核。"
+              ? "可用于本项目其他月份，补做往月也能推荐。余额和日期每月重核。"
               : "本次仅匹配当月原件，待复核余额不会自动通过。"}
           </small>
         </div>
@@ -690,7 +668,8 @@ function MatchBoard({
     const form = availableForms.get(h.form_id);
     return (
       bank &&
-      h.month < task.month &&
+      !!h.month &&
+      h.month !== task.month &&
       (!h.form_id ||
         (form && compatible(task, bank, form) && !existing.has(pairKey(h))))
     );

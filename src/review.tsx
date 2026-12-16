@@ -21,12 +21,16 @@ import { sameIdentity, sameOrigin, validPages } from "./review/model";
 import { PageRange } from "./review/range";
 import { Fields, evidencePage } from "./review/fields";
 import { useEditBuffer } from "./review/edit-buffer";
+import { Intraday } from "./review/intraday";
+import type { Check as AccountCheck } from "./workspace";
 import "./review.css";
 
 type Props = {
   setEditing: (value: boolean) => void;
   task: Task;
   row: Row;
+  checks?: AccountCheck[];
+  confirmIntraday: (bankIds: string[]) => Promise<void>;
   open: (r: Row) => void;
   save: (r: Row, action: string, remember?: boolean) => Promise<unknown>;
   back: () => void;
@@ -37,6 +41,8 @@ type Props = {
 export function Review({
   task,
   row,
+  checks,
+  confirmIntraday,
   open,
   save,
   back,
@@ -52,6 +58,7 @@ export function Review({
     restored,
     dirty,
     cannotCache,
+    loaded,
   } = useEditBuffer(task.id, row);
   const [term, setTerm] = useState("");
   const [page, setPage] = useState(
@@ -82,6 +89,7 @@ export function Review({
     : task.rows.filter((x) => x.source === row.source);
   const index = list.findIndex((x) => x.id === row.id);
   const d = task.docs[row.source];
+  const paired = checks?.some((c) => c.intraday && c.banks[0] === row.id);
   const excluded = row.state === "excluded";
   const retained =
     excluded && row.duplicate_of
@@ -114,6 +122,20 @@ export function Review({
     setTerm(value === "-" ? "" : value);
     const n = evidencePage(r, value);
     if (n && n >= r.page && n <= r.end_page && n <= d.count) setPage(n);
+  }
+
+  async function confirmPage(ids: string[]) {
+    if (saving.current || dirty || cannotCache || !loaded) return;
+    saving.current = true;
+    working(true);
+    try {
+      await confirmIntraday(ids);
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      saving.current = false;
+      working(false);
+    }
   }
 
   async function saveNow(action: string) {
@@ -419,7 +441,31 @@ export function Review({
                 choose={() => saveNow("choose")}
               />
             )}
-            {!!r.issues.length && (
+            {paired && checks && (
+              <Intraday
+                task={task}
+                row={row}
+                checks={checks}
+                disabled={!loaded || cannotCache || dirty || restored}
+                busy={busy}
+                compare={show}
+                fill={(values) => {
+                  edit(values);
+                  focus(values.amounts[0]);
+                  jump(".rvIdentity");
+                }}
+                confirm={confirmPage}
+              />
+            )}
+            {paired && !!r.issues.length && (
+              <details className="rvMatchIssues">
+                <summary>查看原始识别提示（{r.issues.length}）</summary>
+                {r.issues.map((issue, i) => (
+                  <p key={i}>{issue}</p>
+                ))}
+              </details>
+            )}
+            {!paired && !!r.issues.length && (
               <div className="notice rvIssues">
                 <div>
                   <TriangleAlert size={15} />
@@ -451,6 +497,7 @@ export function Review({
             />
             <Fields
               row={r}
+              intraday={paired}
               task={task}
               edit={edit}
               focus={focus}

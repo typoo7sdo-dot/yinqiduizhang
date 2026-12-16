@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod archive;
+pub(crate) mod archive;
 mod scan;
 pub use scan::preview;
 
@@ -106,6 +106,7 @@ pub fn commit(
             category(&d.kind)?,
             Some(&d.company),
         )?;
+        crate::changes::preserve_import(p, &task.month, d)?;
     }
     if task.closing.closed {
         task.closing.closed = false;
@@ -164,7 +165,11 @@ pub fn relocate(p: &Project, id: &str, updated: &str, index: usize, path: &Path)
     let store = p.db()?;
     let tx = Transaction::new_unchecked(&store.0, TransactionBehavior::Immediate).map_err(err)?;
     let mut t = store.load_current(id, updated)?;
-    let doc = t.docs.get(index).ok_or("未找到原件")?;
+    let doc = t
+        .docs
+        .get(index)
+        .filter(|d| d.selected)
+        .ok_or("未找到有效原件")?;
     if !archive::extension(path).eq_ignore_ascii_case(archive::extension(Path::new(&doc.path))) {
         return Err("原件文件类型不一致".into());
     }
@@ -172,6 +177,7 @@ pub fn relocate(p: &Project, id: &str, updated: &str, index: usize, path: &Path)
     let relative = batch.add(path, &doc.hash, category(&doc.kind)?, Some(&doc.company))?;
     store.log(id, "重新关联", (&doc.path, &relative, &doc.hash))?;
     t.docs[index].path = relative;
+    crate::changes::preserve_import(p, &t.month, &t.docs[index])?;
     store.save(&mut t)?;
     tx.commit().map_err(err)?;
     batch.accept();

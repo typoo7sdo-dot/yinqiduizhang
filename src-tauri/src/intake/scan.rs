@@ -156,7 +156,7 @@ pub fn preview(p: &Project, t: &Task, paths: Option<Vec<PathBuf>>) -> Res<Vec<Do
         let key = d.path.replace('\\', "/").to_lowercase();
         if d.selected && originals.get(&key).is_some_and(|old| **old != d.hash) {
             d.selected = false;
-            d.error = "原件位置已被使用，内容发生变化。请先重新关联原件，新版本另存后再导入".into();
+            d.error = "文件内容已变化。请到文件清单使用新版本，或重新关联内容一致的旧原件".into();
         }
     }
     Ok(append::mark_duplicates(t, out))

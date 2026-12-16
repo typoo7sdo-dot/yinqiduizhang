@@ -6,12 +6,14 @@ import { api, Row } from "../data";
 export function useEditBuffer(taskId: string, row: Row) {
   const [current, set] = useState(row);
   const [restored, markRestored] = useState(false);
+  const [loaded, markLoaded] = useState(false);
   const [cannotCache, setWarning] = useState(false);
   const touched = useRef(false);
   const dirty = JSON.stringify(current) !== JSON.stringify(row);
 
   useEffect(() => {
     let live = true;
+    markLoaded(false);
     api<Row | null>("read_draft", { id: taskId, record: row.id })
       .then((r) => {
         if (
@@ -42,6 +44,9 @@ export function useEditBuffer(taskId: string, row: Row) {
       })
       .catch(() => {
         if (live) setWarning(true);
+      })
+      .finally(() => {
+        if (live) markLoaded(true);
       });
     return () => {
       live = false;
@@ -82,5 +87,5 @@ export function useEditBuffer(taskId: string, row: Row) {
     markRestored(false);
     setWarning(false);
   };
-  return { current, edit, reset, restored, dirty, cannotCache };
+  return { current, edit, reset, restored, dirty, cannotCache, loaded };
 }

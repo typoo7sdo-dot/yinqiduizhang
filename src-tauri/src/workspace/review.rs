@@ -8,7 +8,7 @@ use crate::{
 
 fn manual(task: &Task, input: &Record) -> Res<Record> {
     let doc = task.docs.get(input.source).ok_or("来源无效")?;
-    if !doc.done {
+    if !doc.done || !doc.selected {
         return Err("请先识别原件".into());
     }
     let page = input.page.max(1);

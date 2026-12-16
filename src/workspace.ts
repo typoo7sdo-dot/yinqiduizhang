@@ -18,6 +18,12 @@ export type Check = {
   reason: string;
   journal: string;
   statement: string;
+  combined_accounts?: string[];
+  intraday?: {
+    available: string;
+    report_date: string;
+    agrees: boolean;
+  } | null;
   form_bank: string;
   initial_diff: string;
   final_diff: string;
@@ -82,6 +88,7 @@ export const initialSearch: SearchState = {
   scroll: 0,
 };
 export type Snapshot = {
+  combined?: import("./combined").CombinedData;
   manual: import("./manual-match").ManualData;
   scope: import("./scope").ScopeSummary;
   tracking: import("./tracking").TrackingSummary;

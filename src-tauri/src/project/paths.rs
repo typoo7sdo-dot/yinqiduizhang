@@ -157,7 +157,7 @@ pub fn relative(root: &Path, absolute: &Path) -> Res<String> {
     Ok(normalized)
 }
 
-pub(super) fn ensure_dir(root: &Path, name: &str) -> Res<PathBuf> {
+pub(crate) fn ensure_dir(root: &Path, name: &str) -> Res<PathBuf> {
     component(name)?;
     let path = resolve(root, name)?;
     match fs::create_dir(&path) {
@@ -174,7 +174,14 @@ pub fn month_dir(root: &Path, month: &str) -> Res<PathBuf> {
     let (year, num) = month.split_once('-').ok_or("请选择有效月份")?;
     let year = ensure_dir(root, &format!("{year}年"))?;
     let dir = ensure_dir(&year, &format!("{num}月"))?;
-    for name in [BANK, FORM, REGISTER, OUTPUT] {
+    for name in [
+        BANK,
+        FORM,
+        REGISTER,
+        OUTPUT,
+        super::VERSIONS,
+        super::REMOVED,
+    ] {
         ensure_dir(&dir, name)?;
     }
     Ok(dir)

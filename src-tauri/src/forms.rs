@@ -288,6 +288,10 @@ fn extract_page(lines: &[&str], page: usize) -> Record {
     }
     .into();
     adjustments::extract(&mut r, &rows, &normalized);
+    r.allocation = crate::combined::extract(&normalized[head_len..]);
+    if let Some(note) = &r.allocation {
+        r.evidence.push(note.note.clone());
+    }
     r
 }
 

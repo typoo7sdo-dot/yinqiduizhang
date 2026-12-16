@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Closing {
@@ -62,11 +65,11 @@ pub struct PriorNotice {
     pub message: String,
     pub can_refresh: bool,
 }
-fn identity(c: &Check) -> String {
+fn identity(c: &Check, account: &str) -> String {
     serde_json::to_string(&(
         norm(&c.company),
         bank_key(&c.bank),
-        norm(&c.account),
+        norm(account),
         norm(&c.currency),
     ))
     .unwrap()
@@ -75,18 +78,38 @@ pub fn predecessor(store: &Store, month: &str) -> Res<Option<Task>> {
     store.latest_period(&scope::previous(month)?)
 }
 
+// The comparison total belongs only to the period's combined check. Never
+// carry that total as the primary bank account's closing ledger balance.
+fn bank_component(c: &Check, i: usize) -> Option<(&str, &str)> {
+    match (
+        c.banks.len(),
+        c.combined_accounts.as_slice(),
+        c.combined_balances.as_slice(),
+    ) {
+        (1, [], []) if i == 0 => Some((&c.account, &c.statement)),
+        (n, accounts, values) if n > 1 && n == accounts.len() && n == values.len() => {
+            Some((accounts.get(i)?, values.get(i)?))
+        }
+        _ => None,
+    }
+}
+
 fn prior_balances(prior: Option<&Task>) -> Vec<Previous> {
     let mut list = prior
         .filter(|p| p.closing.closed)
         .and_then(|p| p.closing.versions.last())
         .into_iter()
         .flat_map(|v| &v.checks)
-        .filter(|c| {
-            c.passed() && !c.statement.is_empty() && c.banks.len() == 1 && !c.bank.trim().is_empty()
-        })
-        .map(|c| Previous {
-            key: identity(c),
-            statement: c.statement.clone(),
+        .filter(|c| c.passed() && !c.statement.is_empty() && !c.bank.trim().is_empty())
+        .flat_map(|c| {
+            (0..c.banks.len()).filter_map(move |i| {
+                let (account, balance) = bank_component(c, i)?;
+                matching::amount(balance)?;
+                Some(Previous {
+                    key: identity(c, account),
+                    statement: balance.to_owned(),
+                })
+            })
         })
         .collect::<Vec<_>>();
     list.sort();
@@ -103,10 +126,13 @@ fn prior_notice(t: &Task, prior: Option<&Task>) -> Option<PriorNotice> {
     let balances_changed = old != prior_balances(prior);
     let items_changed = tracking::prior_changed(t, prior);
     let pending = prior.is_some_and(|p| !p.closing.closed && !p.closing.versions.is_empty());
-    if !(balances_changed || items_changed || pending) {
+    let sources_changed = prior.is_some_and(|p| !p.tracking.pending.is_empty());
+    if !(balances_changed || items_changed || pending || sources_changed) {
         return None;
     }
-    let message = if pending {
+    let message = if sources_changed {
+        "上月单据已变更，请先核实上月未达事项来源"
+    } else if pending {
         "上月已重开，请先完成上月核对"
     } else if balances_changed && items_changed {
         "上月期末和未达事项已变更，请更新结转并复核"
@@ -117,7 +143,7 @@ fn prior_notice(t: &Task, prior: Option<&Task>) -> Option<PriorNotice> {
     };
     Some(PriorNotice {
         message: message.into(),
-        can_refresh: !pending,
+        can_refresh: !pending && !sources_changed,
         token: prior
             .map(|p| format!("{}@{}", p.id, p.updated))
             .unwrap_or_else(|| "missing".into()),
@@ -129,56 +155,72 @@ pub fn check_prior(store: &Store, t: &Task) -> Res<Option<PriorNotice>> {
 pub fn compare_opening(task: &Task, checks: &mut [Check]) -> Vec<Continuity> {
     let mut gaps = vec![];
     for c in checks {
-        let [id] = c.banks.as_slice() else { continue };
-        let Some(row) = task.rows.iter().find(|r| r.id == *id && r.ready()) else {
-            continue;
-        };
-        let Some(open) = row.opening_balance.as_ref() else {
-            continue;
-        };
-        let key = identity(c);
-        let mut candidates = task.closing.previous.iter().filter(|p| p.key == key);
-        let Some(prev) = candidates.next() else {
-            continue;
-        };
-        if candidates.next().is_some()
-            || matching::amount(open) == matching::amount(&prev.statement)
-        {
-            continue;
-        }
-        let d = &task.docs[row.source];
-        let signature = blake3::hash(
-            serde_json::to_string(&(&key, &d.hash, open, &prev.statement, row.page, row.end_page))
+        for (i, id) in c.banks.iter().enumerate() {
+            let Some((account, _)) = bank_component(c, i) else {
+                continue;
+            };
+            let Some(row) = task.rows.iter().find(|r| r.id == *id && r.ready()) else {
+                continue;
+            };
+            let Some(open) = row.opening_balance.as_ref() else {
+                continue;
+            };
+            let key = identity(c, account);
+            let mut candidates = task.closing.previous.iter().filter(|p| p.key == key);
+            let Some(prev) = candidates.next() else {
+                continue;
+            };
+            if candidates.next().is_some()
+                || matching::amount(open) == matching::amount(&prev.statement)
+            {
+                continue;
+            }
+            let d = &task.docs[row.source];
+            let signature = blake3::hash(
+                serde_json::to_string(&(
+                    &key,
+                    &d.hash,
+                    open,
+                    &prev.statement,
+                    row.page,
+                    row.end_page,
+                ))
                 .unwrap()
                 .as_bytes(),
-        )
-        .to_hex()
-        .to_string();
-        let note = task
-            .closing
-            .continuity_notes
-            .get(&signature)
-            .cloned()
-            .unwrap_or_default();
-        c.reason.push_str(&format!(
-            "。上月已核期末 {} 与本月期初 {} 不同",
-            prev.statement, open
-        ));
-        if note.is_empty() {
-            if c.passed() {
-                c.status = matching::MANUAL.into();
-                c.next_action = NextAction::Investigate;
+            )
+            .to_hex()
+            .to_string();
+            let note = task
+                .closing
+                .continuity_notes
+                .get(&signature)
+                .cloned()
+                .unwrap_or_default();
+            let label = if c.combined_accounts.is_empty() {
+                String::new()
+            } else {
+                format!("账户 {account} ")
+            };
+            c.reason.push_str(&format!(
+                "。{label}上月已核期末 {} 与本月期初 {} 不同",
+                prev.statement, open
+            ));
+            if note.is_empty() {
+                if c.passed() {
+                    c.status = matching::MANUAL.into();
+                    c.next_action = NextAction::Investigate;
+                }
+            } else {
+                c.reason.push_str(&format!("，已核实原因为{note}"));
             }
-        } else {
-            c.reason.push_str(&format!("，已核实原因为{note}"));
+            gaps.push(Continuity {
+                key: signature,
+                row: id.clone(),
+                previous: prev.statement.clone(),
+                opening: open.clone(),
+                note,
+            });
         }
-        gaps.push(Continuity {
-            key: signature,
-            row: id.clone(),
-            previous: prev.statement.clone(),
-            opening: open.clone(),
-            note,
-        });
     }
     gaps
 }
@@ -191,6 +233,15 @@ pub fn gate(
     continuity: Vec<Continuity>,
 ) -> Gate {
     let mut issues = vec![];
+    if t.docs.iter().any(|d| d.selected && d.pending_replace) {
+        issues.push("请先完成待换新单据的替换或处理".into());
+    }
+    if !tr.changed.is_empty() {
+        issues.push(format!(
+            "{} 项未达事项来源已变更，请到未达跟踪重新核实",
+            tr.changed.len()
+        ));
+    }
     if !s.confirmed {
         issues.push("请先核定本月应对账清单".into());
     } else {
@@ -249,7 +300,7 @@ pub fn gate(
             list.iter()
                 .map(|c| {
                     (
-                        identity(c),
+                        identity(c, &c.account),
                         (
                             format!("{} · {} · {} {}", c.company, c.bank, c.account, c.currency),
                             serde_json::to_string(c).unwrap(),
@@ -295,6 +346,11 @@ fn seal(t: &Task) -> Res<String> {
     ))
     .map_err(err)?;
     // Preserve the original seal for historical months without manual links.
+    if !t.combined.is_empty() {
+        if let Some(parts) = value.as_array_mut() {
+            parts.push(serde_json::to_value(&t.combined).map_err(err)?);
+        }
+    }
     if !t.manual_links.is_empty() {
         if let Some(parts) = value.as_array_mut() {
             parts.push(serde_json::to_value(&t.manual_links).map_err(err)?);
@@ -343,6 +399,7 @@ pub fn apply(store: &Store, id: &str, updated: &str, area: &str, payload: Value)
     let mut task = workspace::completed(store, id, updated)?;
     let before = task.clone();
     match area {
+        "combined" => crate::combined::apply(store, &mut task, payload.clone())?,
         "manual" => crate::manual::apply(store, &mut task, payload.clone())?,
         "scope" => scope::apply(store, &mut task, payload.clone())?,
         "pairing" => pairing::apply(store, &mut task, payload.clone())?,
@@ -364,8 +421,17 @@ pub fn apply(store: &Store, id: &str, updated: &str, area: &str, payload: Value)
             tracking::refresh_prior(&mut task, prior.as_ref());
         }
         "tracking" => {
-            if matches!(payload["action"].as_str(), Some("clear" | "link" | "void")) {
+            if matches!(
+                payload["action"].as_str(),
+                Some("clear" | "link" | "void" | "verify_source")
+            ) {
                 let prior = predecessor(store, &task.month)?;
+                if prior
+                    .as_ref()
+                    .is_some_and(|p| !p.tracking.pending.is_empty())
+                {
+                    return Err("请先核实上月单据变更涉及的未达事项来源".into());
+                }
                 if tracking::prior_changed(&task, prior.as_ref()) {
                     return Err("上月未达事项已变化，请先到月结与版本核实结转".into());
                 }

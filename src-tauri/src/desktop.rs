@@ -1,3 +1,4 @@
+mod documents;
 mod incoming;
 mod projects_api;
 use crate::{
@@ -23,12 +24,29 @@ fn active(app: &AppHandle, session: &str) -> Res<Arc<Active>> {
 }
 fn task_info(p: &Active, mut t: Task) -> Res<Value> {
     memory::initialize(&p.db()?, Some(p))?;
-    let issues = projects::source_issues(p, &t);
-    if issues.is_empty() && !t.closing.closed && t.rows.iter().any(|r| !r.conflict.is_empty()) {
+    let mut warnings = changes::preserve(p, &t);
+    if let Err(e) = combined::upgrade(p, &mut t) {
+        warnings.push(format!("旧版原件自动识别未完成，已保留原有记录。{e}"));
+    }
+    if !t.closing.closed
+        && t.rows.iter().any(|r| !r.conflict.is_empty())
+        && projects::source_issues(p, &t).is_empty()
+    {
         p.db()?.open_duplicates(&mut t)?;
     }
+    let mut info = source_info(p, &t)?;
+    info["retention_warnings"] = json!(warnings);
+    Ok(info)
+}
+fn source_info(p: &Active, t: &Task) -> Res<Value> {
+    let statuses = changes::status(p, t);
+    let issues: Vec<_> = statuses
+        .iter()
+        .map(|status| format!("{} · {}", t.docs[status.index].path, status.message))
+        .collect();
     let mut result = serde_json::to_value(t).map_err(err)?;
     result["source_issues"] = json!(issues);
+    result["source_status"] = json!(statuses);
     Ok(result)
 }
 fn resources(a: &AppHandle) -> Res<PathBuf> {
@@ -127,6 +145,9 @@ async fn process_doc(
         let p = active(&app, &session)?;
         let s = p.db()?;
         let mut t = s.load_current(&id, &updated)?;
+        if t.closing.closed {
+            return Err("已月结，请先重开本月".into());
+        }
         if force
             && t.rows
                 .iter()
@@ -134,47 +155,43 @@ async fn process_doc(
         {
             return Err("该原件已有手工匹配，请先解除后再重新识别".into());
         }
+        if force {
+            let change = changes::prepare(&p, &t, index, "rescan", None, |doc| {
+                subprocess(doc, &resources(&app)?)
+            })?;
+            let token = change.preview.token.clone();
+            drop(s);
+            drop(p);
+            return app.state::<Projects>().exclusive(&session, |p| {
+                changes::commit(p, change, &token, false, false)
+            });
+        }
         let d = t.docs.get_mut(index).ok_or("找不到文件")?;
-        if !d.selected || d.done && !force {
+        if !d.selected || d.done {
             return Err("该文件已完成或未选中".into());
         }
         let res = resources(&app)?;
         let mut fresh = false;
         let resolved = projects::source(&p, d)?;
         engine::bytes(&resolved)
-            .map_err(|e| format!("无法核实项目原件，请在文件清单中重新关联。{e}"))?;
+            .map_err(|e| format!("无法核实项目原件，请在文件清单中处理变更。{e}"))?;
         let result = (|| {
-            if !force {
-                if let Some(pages) = s.cached_pages(d)? {
-                    return Ok(pages);
-                }
+            if let Some(pages) = s.cached_pages(d)? {
+                return Ok(pages);
             }
             fresh = true;
+            changes::check_type(Path::new(&resolved.path))?;
             subprocess(&resolved, &res)
         })();
-        if force && d.done {
-            if let Err(e) = &result {
-                return Err(format!("重新识别失败，保留原记录。{e}"));
-            }
-        }
         // OCR can take minutes. Check again inside the commit transaction
         // before recording new pages, rules, rows or the rescan audit entry.
         let tx = s.0.unchecked_transaction().map_err(err)?;
         s.require_current(&id, &updated)?;
+        engine::bytes(&resolved)?;
         if let (true, Ok(pages)) = (fresh, &result) {
             s.cache_pages(d, pages)?;
         }
         let rows = engine::rows(d, index, &t.month, result, &s.rules()?);
-        if force {
-            s.log(
-                &id,
-                "重识别",
-                &t.rows
-                    .iter()
-                    .filter(|r| r.source == index)
-                    .collect::<Vec<_>>(),
-            )?;
-        }
         for row in t.rows.iter().filter(|r| r.source == index) {
             s.clear_draft(&id, &row.id)?
         }
@@ -222,6 +239,22 @@ fn review(
         }
     }
     store.review(&id, &updated, row, &action, remember)
+}
+#[tauri::command]
+async fn confirm_intraday(
+    app: AppHandle,
+    session: String,
+    id: String,
+    updated: String,
+    bank_ids: Vec<String>,
+) -> Res<Value> {
+    job(move || {
+        app.state::<Projects>().exclusive(&session, |p| {
+            let task = workspace::confirm_intraday(p, &id, &updated, &bank_ids)?;
+            source_info(p, &task)
+        })
+    })
+    .await
 }
 #[tauri::command]
 fn read_draft(app: AppHandle, session: String, id: String, record: String) -> Res<Option<Record>> {
@@ -386,12 +419,18 @@ pub fn run() {
             incoming::import_scope,
             incoming::monthly_action,
             incoming::relocate,
+            documents::source_status,
+            documents::file_history,
+            documents::open_original,
+            documents::preview_change,
+            documents::commit_change,
             history,
             get_task,
             settings,
             change_rule,
             process_doc,
             review,
+            confirm_intraday,
             read_draft,
             write_draft,
             preview,

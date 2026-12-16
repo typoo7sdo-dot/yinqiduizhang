@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200" role="img" aria-labelledby="title desc">
+<title id="title">银企对账助手 0.10.0 系统架构图</title>
+<desc id="desc">React 经 Tauri IPC 调用 Rust 主进程。主进程管理项目、校验版本、调用独立识别子进程、解析记录并核算余额。项目内 SQLite 与月度文件共同保存工作进度。两种 Excel 从已校验的任务生成。</desc>
+<defs>
+ <marker id="head" orient="auto-start-reverse" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" refX="11" refY="6.5" viewBox="0 0 13 13"><path d="M0 0L12 6.5L0 13z" fill="#157b6b"/></marker>
+ <style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif} .code{font-family:Consolas,monospace}</style>
+</defs>
+<g id="page">
+<rect x="0" y="0" width="1600" height="1200" rx="0" fill="#f4f8f7" stroke="none" stroke-width="1.6"/>
+<rect x="60" y="46" width="10" height="68" rx="5" fill="#006955" stroke="none" stroke-width="1.6"/>
+<text x="91" y="68" font-size="20" fill="#006955" font-weight="700" text-anchor="start">银企对账助手     /     BANKDESK      0.10.0</text>
+<text x="89" y="119" font-size="41" fill="#142f32" font-weight="700" text-anchor="start">系统架构图</text>
+<text x="1539" y="72" font-size="22" fill="#142f32" font-weight="700" text-anchor="end">Windows x64   ·   本机离线运行</text>
+<text x="1539" y="113" font-size="21" fill="#446264" font-weight="400" text-anchor="end">项目彼此隔离，账户身份可跨月参考，金额与结论按月核实</text>
+</g>
+<g id="webview">
+<rect x="60" y="151" width="1480" height="129" rx="20" fill="#ffffff" stroke="#d0e2dc" stroke-width="1.6"/>
+<rect x="88" y="175" width="49" height="38" rx="9" fill="#006955" stroke="none" stroke-width="1.6"/>
+<text x="112" y="204" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle" class="code">01</text>
+<text x="152" y="204" font-size="27" fill="#142f32" font-weight="700" text-anchor="start">桌面界面</text>
+<text x="89" y="247" font-size="20" fill="#446264" font-weight="400" text-anchor="start">React 19  ·  TypeScript  ·  WebView2</text>
+<path d="M474 182L474 249" stroke="#d0e2dc" stroke-width="2"/>
+<text x="576" y="207" font-size="23" fill="#142f32" font-weight="700" text-anchor="middle">月度工作台</text>
+<text x="576" y="244" font-size="20" fill="#446264" font-weight="400" text-anchor="middle">项目与导入</text>
+<path d="M683 182L683 249" stroke="#d0e2dc" stroke-width="2"/>
+<text x="785" y="207" font-size="23" fill="#142f32" font-weight="700" text-anchor="middle">账户核对</text>
+<text x="785" y="244" font-size="20" fill="#446264" font-weight="400" text-anchor="middle">匹配与合并</text>
+<path d="M892 182L892 249" stroke="#d0e2dc" stroke-width="2"/>
+<text x="994" y="207" font-size="23" fill="#142f32" font-weight="700" text-anchor="middle">原件复核</text>
+<text x="994" y="244" font-size="20" fill="#446264" font-weight="400" text-anchor="middle">证据与草稿</text>
+<path d="M1101 182L1101 249" stroke="#d0e2dc" stroke-width="2"/>
+<text x="1203" y="207" font-size="23" fill="#142f32" font-weight="700" text-anchor="middle">未达跟踪</text>
+<text x="1203" y="244" font-size="20" fill="#446264" font-weight="400" text-anchor="middle">登记与核销</text>
+<path d="M1310 182L1310 249" stroke="#d0e2dc" stroke-width="2"/>
+<text x="1412" y="207" font-size="23" fill="#142f32" font-weight="700" text-anchor="middle">单据与档案</text>
+<text x="1412" y="244" font-size="20" fill="#446264" font-weight="400" text-anchor="middle">版本与月结</text>
+</g>
+<g id="ipc">
+<path d="M104 281L104 350" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<text x="129" y="323" font-size="21" fill="#006955" font-weight="700" text-anchor="start">Tauri 2 IPC   ·   会话、任务与版本</text>
+<path d="M660 350L660 282" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<text x="684" y="323" font-size="21" fill="#006955" font-weight="700" text-anchor="start">返回任务、核对快照或错误</text>
+</g>
+<g id="primary">
+<rect x="60" y="352" width="986" height="561" rx="20" fill="#ffffff" stroke="#9bcbbf" stroke-width="2.2"/>
+<rect x="88" y="377" width="49" height="38" rx="9" fill="#006955" stroke="none" stroke-width="1.6"/>
+<text x="112" y="406" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle" class="code">02</text>
+<text x="152" y="406" font-size="27" fill="#142f32" font-weight="700" text-anchor="start">Rust 主进程</text>
+<text x="1019" y="404" font-size="20" fill="#446264" font-weight="400" text-anchor="end">项目锁  ·  会话校验  ·  预览令牌  ·  版本检查</text>
+<rect x="89" y="439" width="425" height="127" rx="13" fill="#eaf5f0" stroke="none" stroke-width="1.6"/>
+<text x="111" y="478" font-size="24" fill="#006955" font-weight="700" text-anchor="start">导入与原件管理</text>
+<text x="111" y="515" font-size="21" fill="#142f32" font-weight="400" text-anchor="start">归档、指纹校验、替换与恢复</text>
+<text x="111" y="545" font-size="18" fill="#446264" font-weight="400" text-anchor="start" class="code">intake  /  changes  /  withdraw</text>
+<path d="M516 502L585 502" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<rect x="588" y="439" width="429" height="127" rx="13" fill="#eaf5f0" stroke="none" stroke-width="1.6"/>
+<text x="609" y="478" font-size="24" fill="#006955" font-weight="700" text-anchor="start">识别调度与记录生成</text>
+<text x="609" y="515" font-size="21" fill="#142f32" font-weight="400" text-anchor="start">复用页文本、解析字段、标出冲突</text>
+<text x="609" y="545" font-size="18" fill="#446264" font-weight="400" text-anchor="start" class="code">engine  /  bank  /  forms</text>
+<path d="M803 568L803 625" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<text x="778" y="604" font-size="19" fill="#446264" font-weight="400" text-anchor="end">按来源保留页码、证据和候选值</text>
+<rect x="89" y="627" width="928" height="150" rx="14" fill="#f5f8fa" stroke="#dbe5ea" stroke-width="1.6"/>
+<text x="109" y="671" font-size="24" fill="#142f32" font-weight="700" text-anchor="start">账户与匹配</text>
+<text x="109" y="711" font-size="20" fill="#446264" font-weight="400" text-anchor="start">身份记忆、手工匹配</text>
+<text x="109" y="748" font-size="17" fill="#28558a" font-weight="400" text-anchor="start" class="code">memory / manual</text>
+<path d="M398 652L398 752" stroke="#d6e2e6" stroke-width="2"/>
+<text x="418" y="671" font-size="24" fill="#142f32" font-weight="700" text-anchor="start">余额核算</text>
+<text x="418" y="711" font-size="20" fill="#446264" font-weight="400" text-anchor="start">合并、差额、调节复算</text>
+<text x="418" y="748" font-size="17" fill="#28558a" font-weight="400" text-anchor="start" class="code">combined / matching</text>
+<path d="M707 652L707 752" stroke="#d6e2e6" stroke-width="2"/>
+<text x="727" y="671" font-size="24" fill="#142f32" font-weight="700" text-anchor="start">范围与月结</text>
+<text x="727" y="711" font-size="20" fill="#446264" font-weight="400" text-anchor="start">清单、未达、期初衔接</text>
+<text x="727" y="748" font-size="17" fill="#28558a" font-weight="400" text-anchor="start" class="code">scope / tracking / monthly</text>
+<path d="M553 779L553 811" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<rect x="89" y="813" width="928" height="72" rx="12" fill="#085b4e" stroke="none" stroke-width="1.6"/>
+<text x="110" y="859" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">月度工作区</text>
+<text x="294" y="857" font-size="21" fill="#afe6d4" font-weight="400" text-anchor="start" class="code">workspace</text>
+<text x="989" y="857" font-size="20" fill="#ffffff" font-weight="400" text-anchor="end">核对结果  ·  待办  ·  关账检查  ·  导出范围</text>
+</g>
+<g id="worker">
+<rect x="1143" y="352" width="397" height="277" rx="20" fill="#edf4fc" stroke="#bcd3ec" stroke-width="1.6"/>
+<rect x="1167" y="376" width="49" height="38" rx="9" fill="#28558a" stroke="none" stroke-width="1.6"/>
+<text x="1191" y="405" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle" class="code">03</text>
+<text x="1231" y="405" font-size="27" fill="#142f32" font-weight="700" text-anchor="start">识别子进程</text>
+<text x="1168" y="446" font-size="20" fill="#28558a" font-weight="400" text-anchor="start" class="code">bankdesk.exe --worker</text>
+<path d="M1167 468L1516 468" stroke="#cbdcef" stroke-width="2"/>
+<text x="1167" y="504" font-size="20" fill="#142f32" font-weight="400" text-anchor="start">PDF 文本与渲染   ·   PDFium</text>
+<text x="1167" y="543" font-size="19" fill="#142f32" font-weight="400" text-anchor="start">扫描件   ·   OCR / ONNX Runtime</text>
+<text x="1167" y="583" font-size="20" fill="#142f32" font-weight="400" text-anchor="start">Excel 表格   ·   Calamine</text>
+<text x="1094" y="462" font-size="18" fill="#006955" font-weight="700" text-anchor="middle">原件</text>
+<path d="M1047 477L1141 477" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<path d="M1142 542L1048 542" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<text x="1094" y="530" font-size="18" fill="#006955" font-weight="700" text-anchor="middle">页文本</text>
+</g>
+<g id="output">
+<rect x="1143" y="661" width="397" height="252" rx="20" fill="#fff7eb" stroke="#ebd4af" stroke-width="1.6"/>
+<rect x="1167" y="685" width="49" height="38" rx="9" fill="#9c541b" stroke="none" stroke-width="1.6"/>
+<text x="1191" y="714" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle" class="code">04</text>
+<text x="1231" y="714" font-size="27" fill="#142f32" font-weight="700" text-anchor="start">Excel 输出</text>
+<text x="1168" y="751" font-size="20" fill="#9c541b" font-weight="400" text-anchor="start" class="code">rust_xlsxwriter</text>
+<path d="M1167 774L1516 774" stroke="#efdfc5" stroke-width="2"/>
+<text x="1168" y="810" font-size="20" fill="#142f32" font-weight="400" text-anchor="start">提取表   ·   两表四列，逐户保留</text>
+<text x="1168" y="847" font-size="20" fill="#142f32" font-weight="400" text-anchor="start">核对报告   ·   分项、合计与原因</text>
+<text x="1168" y="887" font-size="19" fill="#9c541b" font-weight="400" text-anchor="start">临时写入、校验、版本归档</text>
+<path d="M1048 848L1141 848" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<text x="1094" y="835" font-size="18" fill="#006955" font-weight="700" text-anchor="middle">重算</text>
+</g>
+<g id="project">
+<path d="M105 916L105 981" stroke="#157b6b" stroke-width="3" marker-end="url(#head)" marker-start="url(#head)"/>
+<text x="129" y="958" font-size="20" fill="#006955" font-weight="700" text-anchor="start">相对路径与指纹</text>
+<path d="M661 916L661 981" stroke="#157b6b" stroke-width="3" marker-end="url(#head)" marker-start="url(#head)"/>
+<text x="686" y="958" font-size="20" fill="#006955" font-weight="700" text-anchor="start">任务、草稿、规则与日志</text>
+<path d="M1190 916L1190 981" stroke="#157b6b" stroke-width="3" marker-end="url(#head)"/>
+<text x="1214" y="958" font-size="20" fill="#006955" font-weight="700" text-anchor="start">写入当月导出目录</text>
+<rect x="60" y="983" width="1480" height="171" rx="20" fill="#ffffff" stroke="#d0e2dc" stroke-width="1.6"/>
+<rect x="88" y="1003" width="49" height="38" rx="9" fill="#006955" stroke="none" stroke-width="1.6"/>
+<text x="112" y="1032" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle" class="code">05</text>
+<text x="152" y="1032" font-size="27" fill="#142f32" font-weight="700" text-anchor="start">项目文件夹</text>
+<text x="1514" y="1030" font-size="20" fill="#446264" font-weight="400" text-anchor="end">数据库备份与完整项目迁移分别处理</text>
+<path d="M89 1053L1511 1053" stroke="#d0e2dc" stroke-width="2"/>
+<text x="89" y="1094" font-size="22" fill="#142f32" font-weight="700" text-anchor="start">月度原件与历史版本</text>
+<text x="89" y="1129" font-size="19" fill="#446264" font-weight="400" text-anchor="start">01–03 输入目录  ·  05 历史版本  ·  06 已移除</text>
+<text x="636" y="1094" font-size="22" fill="#142f32" font-weight="700" text-anchor="start">项目元数据与 SQLite</text>
+<text x="636" y="1129" font-size="19" fill="#446264" font-weight="400" text-anchor="start"> .bankdesk / project.json  ·  bankdesk.db</text>
+<text x="1153" y="1094" font-size="22" fill="#142f32" font-weight="700" text-anchor="start">交付与备份</text>
+<text x="1153" y="1129" font-size="19" fill="#446264" font-weight="400" text-anchor="start">04 导出结果  ·  项目备份</text>
+</g>
+<text x="60" y="1186" font-size="17" fill="#446264" font-weight="400" text-anchor="start">箭头表示主要数据流。识别子进程仅返回页文本、页信息和警告，持久化与财务判断由主进程负责。</text>
+<text x="1540" y="1186" font-size="17" fill="#446264" font-weight="700" text-anchor="end" class="code">BANKDESK    /    01</text>
+</svg>

@@ -8,7 +8,16 @@ import {
   Copy,
   FolderPlus,
 } from "lucide-react";
-import { api, revision, message, money, Task, View } from "./data";
+import {
+  api,
+  revision,
+  message,
+  money,
+  Task,
+  View,
+  hasSourceIssues,
+  pendingFiles,
+} from "./data";
 import { Check, SearchState, Snapshot, groupRows, passed } from "./workspace";
 import "./month-end.css";
 type Version = {
@@ -108,6 +117,9 @@ export function MonthEnd(props: Props & { inspect: Inspect }) {
   const { snapshot: s, task: t, back, go, inspect } = props;
   const { gate, scope, tracking } = s;
   const closing = t.closing;
+  const checkFiles = hasSourceIssues(t) || !!pendingFiles(t).length;
+  const changedItems = tracking.changed?.length ?? 0;
+  const blocked = checkFiles || !!gate.issues.length || !!changedItems;
   const ask = useMonthly(props);
   const sections: [string, string, View][] = [
     [
@@ -124,9 +136,11 @@ export function MonthEnd(props: Props & { inspect: Inspect }) {
     ],
     [
       "未达事项",
-      tracking.unassigned
-        ? tracking.unassigned + " 项待落实"
-        : tracking.open + " 项跟踪中",
+      changedItems
+        ? changedItems + " 项来源待核实"
+        : tracking.unassigned
+          ? tracking.unassigned + " 项待落实"
+          : tracking.open + " 项跟踪中",
       "tracking",
     ],
   ];
@@ -149,10 +163,10 @@ export function MonthEnd(props: Props & { inspect: Inspect }) {
             {gate.prior
               ? "上月结转待核实"
               : closing?.closed
-                ? tracking.open
+                ? tracking.open || changedItems
                   ? "已核对，仍有跟踪项"
                   : "本月核对完成"
-                : gate.issues.length
+                : blocked
                   ? "完成前还需处理"
                   : "本月已可完成核对"}
           </h2>
@@ -172,7 +186,7 @@ export function MonthEnd(props: Props & { inspect: Inspect }) {
           ) : (
             <Button
               type="primary"
-              disabled={!!gate.issues.length}
+              disabled={blocked}
               onClick={() =>
                 ask(
                   "close",
@@ -187,6 +201,12 @@ export function MonthEnd(props: Props & { inspect: Inspect }) {
         </div>
         {closing?.reopened && (
           <div className="notice">本月已重开　{closing.reopened}</div>
+        )}
+        {checkFiles && (
+          <button className="monthLink" onClick={() => go("files")}>
+            文件清单<strong className="warn">请核实原件或完成换新</strong>
+            <ArrowUpRight size={16} />
+          </button>
         )}
         {sections.map(([label, desc, view]) => (
           <button className="monthLink" key={view} onClick={() => go(view)}>
@@ -233,7 +253,8 @@ export function MonthEnd(props: Props & { inspect: Inspect }) {
                   className="inlineLink"
                   onClick={() => inspect({ focus: [d.row] })}
                 >
-                  {c?.company}　{c?.account}
+                  {c?.company}　
+                  {c?.combined_accounts?.[c.banks.indexOf(d.row)] ?? c?.account}
                 </button>
                 <span>
                   {money(d.previous)} → {money(d.opening)} {c?.currency}
@@ -346,7 +367,11 @@ export function MonthEnd(props: Props & { inspect: Inspect }) {
                         <td>
                           {c.company} / {c.bank}
                         </td>
-                        <td>{c.account}</td>
+                        <td>
+                          {c.combined_accounts?.length
+                            ? c.combined_accounts.join(" + ")
+                            : c.account}
+                        </td>
                         <td>{c.currency}</td>
                         <td>{money(c.journal)}</td>
                         <td>{money(c.statement)}</td>
@@ -640,19 +665,26 @@ function requestQueue(task: Task, s: Snapshot, pending: Set<string>) {
       if (matches.length > 1 || outside) held.push(c);
       continue;
     }
-    const possible = sources.some(
-      (r) =>
-        r.company === company &&
-        (!r.currency || r.currency === currency) &&
-        !(r.kind === "bank" ? c.banks : c.forms).length &&
-        r.numbers.some((v) => related(account, v)) &&
-        !s.pairs.some(
-          (p) =>
-            p.state === "rejected" &&
-            ((p.bank_id === r.id && ids.includes(p.form_id)) ||
-              (p.form_id === r.id && ids.includes(p.bank_id))),
-        ),
-    );
+    const possible =
+      s.combined?.groups.some(
+        (group) =>
+          !group.confirmed &&
+          (ids.includes(group.form_id) ||
+            group.bank_ids.some((id) => ids.includes(id))),
+      ) ||
+      sources.some(
+        (r) =>
+          r.company === company &&
+          (!r.currency || r.currency === currency) &&
+          !(r.kind === "bank" ? c.banks : c.forms).length &&
+          r.numbers.some((v) => related(account, v)) &&
+          !s.pairs.some(
+            (p) =>
+              p.state === "rejected" &&
+              ((p.bank_id === r.id && ids.includes(p.form_id)) ||
+                (p.form_id === r.id && ids.includes(p.bank_id))),
+          ),
+      );
     (possible ? held : rows).push(c);
   }
   return { rows, held };

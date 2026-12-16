@@ -17,6 +17,7 @@ use std::path::PathBuf;
 
 #[derive(Serialize)]
 pub struct Snapshot {
+    pub combined: crate::combined::Data,
     pub checks: Vec<Check>,
     pub export: ExportInfo,
     pub scope: scope::Summary,
@@ -40,7 +41,7 @@ impl ExportInfo {
         for r in &task.rows {
             if r.state == "excluded" {
                 info.excluded += 1;
-            } else if r.ready() {
+            } else if r.ready() && !task.docs[r.source].pending_replace {
                 if task.docs[r.source].kind == "bank" {
                     info.bank += 1;
                 } else {
@@ -55,9 +56,7 @@ impl ExportInfo {
 
 pub(crate) fn completed(store: &Store, id: &str, updated: &str) -> Res<Task> {
     let task = store.load_current(id, updated)?;
-    if (!task.docs.is_empty() && !task.docs.iter().any(|d| d.selected))
-        || task.docs.iter().any(|d| d.selected && !d.done)
-    {
+    if task.docs.iter().any(|d| d.selected && !d.done) {
         return Err("请先完成本次任务的全部文件识别".into());
     }
     Ok(task)
@@ -73,7 +72,8 @@ pub fn snapshot(store: &Store, id: &str, updated: &str) -> Res<Snapshot> {
 }
 
 pub fn current_project(store: &Store, task: &Task) -> Res<Snapshot> {
-    let mut s = project(task);
+    let view = matching::intraday::view(store, task)?;
+    let mut s = project(&view);
     s.gate.prior = monthly::check_prior(store, task)?;
     if let Some(notice) = &s.gate.prior {
         s.gate.issues.push(notice.message.clone());
@@ -89,6 +89,7 @@ pub fn project(task: &Task) -> Snapshot {
     let scope = scope::summarize(task, &mut checks);
     let gate = monthly::gate(task, &checks, &scope, &tracking, continuity);
     Snapshot {
+        combined: crate::combined::data(task),
         manual: Default::default(),
         checks,
         export: ExportInfo::for_task(task),
@@ -97,6 +98,66 @@ pub fn project(task: &Task) -> Snapshot {
         tracking,
         gate,
     }
+}
+
+/// Confirm an explicitly selected set of equal proposals from one physical
+/// page. The client supplies IDs only. Recompute values, verify both originals
+/// and save all rows and their reversible links in a single transaction.
+pub fn confirm_intraday(
+    p: &crate::project::Project,
+    id: &str,
+    updated: &str,
+    ids: &[String],
+) -> Res<Task> {
+    use std::collections::HashSet;
+    let s = p.db()?;
+    let tx = s.0.unchecked_transaction().map_err(err)?;
+    let mut task = completed(&s, id, updated)?;
+    if task.closing.closed {
+        return Err("请先重开本月".into());
+    }
+    let mut selected = ids.iter().collect::<HashSet<_>>();
+    if selected.is_empty() || selected.len() != ids.len() {
+        return Err("请选择同一页中不重复的账户".into());
+    }
+    let checks = matching::reconcile(matching::intraday::view(&s, &task)?.as_ref());
+    let mut page = None;
+    let mut docs = HashSet::new();
+    for check in checks.iter().filter(|c| c.intraday.is_some()) {
+        let [bank] = check.banks.as_slice() else {
+            continue;
+        };
+        if !selected.remove(bank) {
+            continue;
+        }
+        let row = task
+            .rows
+            .iter()
+            .find(|r| &r.id == bank)
+            .ok_or("对账单记录已变更")?;
+        let origin = (row.source, row.page);
+        if page.replace(origin).is_some_and(|last| last != origin) {
+            return Err("只能同时核实同一份原件同一页的账户".into());
+        }
+        docs.insert(row.source);
+        let form = task
+            .rows
+            .iter()
+            .find(|r| check.forms.contains(&r.id))
+            .ok_or("调节表记录已变更")?;
+        docs.insert(form.source);
+        crate::manual::accept_intraday(&s, &mut task, check)?;
+        s.log(id, "核实日间可用余额", check)?;
+    }
+    if !selected.is_empty() {
+        return Err("配对已变化或证据不完整，请刷新并重新核实".into());
+    }
+    for i in docs {
+        crate::changes::open_path(p, &task, i)?;
+    }
+    s.save(&mut task)?;
+    tx.commit().map_err(err)?;
+    Ok(task)
 }
 
 /// Keep source indices stable across late deliveries. The unprocessed additions
@@ -158,8 +219,12 @@ fn publish(
 ) -> Res<Option<String>> {
     let task = completed(store, id, updated)?;
     let month = task.month.replace('-', "年");
+    let awaiting = task.docs.iter().any(|d| d.selected && d.pending_replace);
     let (name, bytes, checks) = match kind {
         ExportKind::Balances { partial } => {
+            if awaiting && !partial {
+                return Err("仍有待换新原件，请先处理或选择部分导出".into());
+            }
             if !partial
                 && task
                     .rows
@@ -177,7 +242,10 @@ fn publish(
         }
         ExportKind::Checks => {
             let snapshot = current_project(store, &task)?;
-            let title = monthly::report_label(&task, &snapshot);
+            let mut title = monthly::report_label(&task, &snapshot);
+            if awaiting {
+                title = format!("初核 · 含待换新旧版原件 · {title}");
+            }
             let checks = snapshot.checks;
             if checks.is_empty() {
                 return Err("无可对账的记录".into());
@@ -185,7 +253,7 @@ fn publish(
             (
                 format!(
                     "银企对账结果_{month}月{}.xlsx",
-                    if snapshot.scope.confirmed {
+                    if snapshot.scope.confirmed && !awaiting {
                         ""
                     } else {
                         "_初核"

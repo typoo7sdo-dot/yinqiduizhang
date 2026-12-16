@@ -19,6 +19,8 @@ fn unique<T: PartialEq>(values: &mut Vec<T>, value: T) {
     }
 }
 
+mod ecobank;
+
 fn normalize(s: &str) -> String {
     // Recover French group separators inside a column before collapsing inter-column gaps.
     let s = if s.contains("    ") && s.as_bytes().iter().any(u8::is_ascii_digit) {
@@ -316,6 +318,113 @@ impl Line {
     }
 }
 
+pub(crate) const INTRADAY: &str = "ecobank-intraday";
+pub(crate) const ECOBANK_OPENING: &str = "ecobank-opening";
+const AVAILABLE_ONLY: &str = "仅见可用余额，不能视为月末账面余额";
+const NO_CURRENCY: &str = "未找到明确的币种，请确认";
+const NO_PERIOD: &str = "账期未明确覆盖目标月末，请确认截止日期";
+const NO_CLOSING: &str = "期末余额待确认";
+
+pub(crate) fn only_intraday_gaps(r: &Record) -> bool {
+    r.issues.iter().any(|s| s == AVAILABLE_ONLY)
+        && r.issues.iter().all(|s| {
+            matches!(
+                s.as_str(),
+                AVAILABLE_ONLY | NO_CURRENCY | NO_PERIOD | NO_CLOSING
+            )
+        })
+}
+
+// The report timestamp is printed once above all account blocks. Only use
+// Ecobank Ghana's US-formatted header, never transaction dates or the filename.
+fn intraday_header(lines: &[String], page: usize) -> Option<(NaiveDate, Line)> {
+    if !lines
+        .iter()
+        .take(12)
+        .any(|s| s.contains("INTRA DAY ACCOUNT SUMMARY REPORT"))
+    {
+        return None;
+    }
+    let header = &lines[..lines.iter().position(|s| account(s).is_some())?];
+    if !header
+        .iter()
+        .any(|s| s.contains("INTRA DAY ACCOUNT SUMMARY REPORT"))
+        || !header.iter().any(|s| s.contains("ECOBANK GHANA"))
+    {
+        return None;
+    }
+    let mut dates = header.iter().filter(|s| s.contains("REPORT DATE/TIME"));
+    let line = dates.next()?;
+    let day = ecobank::report_day(line)?;
+    dates.next().is_none().then(|| {
+        (
+            day,
+            Line {
+                page,
+                text: line.clone(),
+            },
+        )
+    })
+}
+
+// A stable available balance on the morning after month-end is a candidate
+// for review, not evidence of a ledger closing balance. Do not mix blocks.
+fn intraday_candidate(
+    lines: &[Line],
+    r: &mut Record,
+    day: NaiveDate,
+    header: &Line,
+    end: NaiveDate,
+) {
+    if day.pred_opt() != Some(end)
+        || r.page != r.end_page
+        || r.bank != "ECOBANK"
+        || r.account.is_empty()
+        || !r.aliases.is_empty()
+        || !r.candidates.is_empty()
+        || !r.amounts[0].is_empty()
+        || !r.date.is_empty()
+    {
+        return;
+    }
+    let amounts = |label: &str| {
+        let mut hits = lines
+            .iter()
+            .filter_map(|line| line.text.split_once(label).map(|(_, v)| (line, v)));
+        let (line, raw) = hits.next()?;
+        if currency(raw).is_some_and(|v| v != r.currency) {
+            return None;
+        }
+        let value = first_money(raw)?;
+        hits.next().is_none().then_some((line, value))
+    };
+    let Some((open_line, opening)) = amounts("OPENING AVAILABLE") else {
+        return;
+    };
+    let Some((current_line, available)) = amounts("CURRENT AVAILABLE") else {
+        return;
+    };
+    let Some(idle) = lines
+        .iter()
+        .find(|l| re!(r"\bNO ACTIVIT(?:IES|ES|Y) FOUND TO DISPLAY\b").is_match(&l.text))
+    else {
+        return;
+    };
+    if opening != available
+        || account(&open_line.text).as_ref() != Some(&r.account)
+        || lines
+            .iter()
+            .any(|l| re!(r"^(?:\d+ +)?\d{1,2}/\d{1,2}/\d{4}\b").is_match(&l.text))
+    {
+        return;
+    }
+    r.layout = INTRADAY.into();
+    r.report_date = day.to_string();
+    current_line.candidate(r, available);
+    unique(&mut r.evidence, header.evidence());
+    unique(&mut r.evidence, idle.evidence());
+}
+
 pub fn parse(pages: &[String], month: &str) -> Vec<Record> {
     let Some(start) = NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok() else {
         return Vec::new();
@@ -332,12 +441,14 @@ pub fn parse(pages: &[String], month: &str) -> Vec<Record> {
     let mut duplicate = false;
     let mut seen = HashSet::new();
     let mut empty = false;
+    let mut headers = Vec::with_capacity(pages.len());
     for (p, page) in pages.iter().enumerate() {
         let list: Vec<_> = page
             .lines()
             .map(normalize)
             .filter(|s| !s.is_empty())
             .collect();
+        headers.push(intraday_header(&list, p + 1));
         let body = list
             .iter()
             .map(|s| re!(r"(?:^| )PAGE *:? *\d+ *(?:(?:OF|/) *\d+)?$").replace(s, ""))
@@ -376,24 +487,31 @@ pub fn parse(pages: &[String], month: &str) -> Vec<Record> {
         groups.push(lines);
     }
     let document_bank = identify(&normalize(pages.first().map_or("", String::as_str)));
-    let single = groups.len() == 1;
-    groups
-        .iter()
-        .map(|g| {
+    let mut records = Vec::new();
+    for g in &groups {
+        if let Some(openings) = ecobank::opening_rows(g) {
+            records.extend(openings);
+        } else {
             let mut r = parse_group(g, start, end, document_bank, pages.len());
-            if single {
-                r.page = 1;
-                r.end_page = pages.len().max(1);
+            if let Some(Some((day, header))) = headers.get(r.page.saturating_sub(1)) {
+                intraday_candidate(g, &mut r, *day, header, end);
             }
-            if empty {
-                issue(&mut r, "存在未识别页，请检查是否遗漏账户或金额");
-            }
-            if duplicate {
-                unique(&mut r.evidence, "已忽略内容相同的重复页".to_owned());
-            }
-            r
-        })
-        .collect()
+            records.push(r);
+        }
+    }
+    if let [single] = records.as_mut_slice() {
+        single.page = 1;
+        single.end_page = pages.len().max(1);
+    }
+    for r in &mut records {
+        if empty {
+            issue(r, "存在未识别页，请检查是否遗漏账户或金额");
+        }
+        if duplicate {
+            unique(&mut r.evidence, "已忽略内容相同的重复页".to_owned());
+        }
+    }
+    records
 }
 
 fn parse_group(
@@ -516,25 +634,47 @@ fn parse_group(
             printed_total = c[2].parse::<usize>().ok();
         }
         let summarized = prev.contains("FROM DATE TO DATE") && prev.contains("CLOSING BALANCE");
-        if let Some(pair) = date_list.windows(2).find(|p| {
-            let between = s[p[0].end..p[1].start].trim();
-            summarized
-                || matches!(
-                    between,
-                    "TO" | "TO DATE" | "AU" | "至" | "THROUGH" | "UNTIL"
-                )
-                || (matches!(between, "A" | "À") && bank == "UBA")
-                || (matches!(between, "-" | "AND")
-                    && re!(r"\b(?:PERIOD|STATEMENT|FROM)\b").is_match(s))
-        }) {
-            let a = pair[0].day;
-            let b = pair[1].day;
+        let ecobank_from = bank == "ECOBANK"
+            && !btr
+            && date.is_some_and(|d| {
+                s[..d.start].trim_end_matches([' ', ':']) == "STATEMENT FROM DATE"
+            });
+        let pair = date_list
+            .windows(2)
+            .find(|p| {
+                let between = s[p[0].end..p[1].start].trim();
+                summarized
+                    || (ecobank_from && between.trim_end_matches([' ', ':']) == "STATEMENT TO DATE")
+                    || matches!(
+                        between,
+                        "TO" | "TO DATE" | "AU" | "至" | "THROUGH" | "UNTIL"
+                    )
+                    || (matches!(between, "A" | "À") && bank == "UBA")
+                    || (matches!(between, "-" | "AND")
+                        && re!(r"\b(?:PERIOD|STATEMENT|FROM)\b").is_match(s))
+            })
+            .map(|p| (p[0].day, p[1].day));
+        // PDF text can place the two labelled dates on separate lines.
+        // A print timestamp or a transaction date never supplies the endpoint.
+        let continuation = if ecobank_from && date_list.len() == 1 {
+            next.filter(|n| n.page == line.page).and_then(|n| {
+                let d = dates(&n.text, false).first().copied()?;
+                (n.text[..d.start].trim_end_matches([' ', ':']) == "STATEMENT TO DATE")
+                    .then_some((date_list[0].day, d.day))
+            })
+        } else {
+            None
+        };
+        if let Some((a, b)) = pair.or(continuation) {
             if a <= b {
                 if period.is_some_and(|d| d != (a, b)) {
                     issue(&mut r, "同一账户有不同账期，请核对");
                 }
                 period = Some((a, b));
                 unique(&mut r.evidence, line.evidence());
+                if let (Some(_), Some(n)) = (continuation, next) {
+                    unique(&mut r.evidence, n.evidence());
+                }
             }
         }
         if date_list.len() == 1 && s.contains("STATEMENT FOR") && s.ends_with("AND") {
@@ -630,6 +770,18 @@ fn parse_group(
         if let Some((_, post)) = s.split_once("TOTAL CREDIT AMOUNT") {
             total_credit = first_money(post);
         }
+        if bank == "ECOBANK" && !btr {
+            if let Some((debit, credit)) = s
+                .strip_prefix("TOTAL DEBIT ")
+                .and_then(|v| v.split_once(" TOTAL CREDIT "))
+            {
+                if let (Some(dr), Some(cr)) = (first_money(debit), first_money(credit)) {
+                    total_debit = Some(dr);
+                    total_credit = Some(cr);
+                    unique(&mut r.evidence, line.evidence());
+                }
+            }
+        }
         for cap in
             re!(r"NUMBER OF (?:DEBIT|CREDIT) TRANSACTION\(S\) *:? *([0-9,]+)").captures_iter(s)
         {
@@ -653,7 +805,7 @@ fn parse_group(
         {
             unique(&mut r.evidence, line.evidence());
             if bank == "ECOBANK" {
-                issue(&mut r, "仅见可用余额，不能视为月末账面余额");
+                issue(&mut r, AVAILABLE_ONLY);
             }
         }
         if (s.contains("BALANCE") || s.contains("SOLDE"))
@@ -769,7 +921,7 @@ fn parse_group(
     if currencies.len() == 1 {
         r.currency = currencies.remove(0);
     } else if currencies.is_empty() {
-        issue(&mut r, "未找到明确的币种，请确认");
+        issue(&mut r, NO_CURRENCY);
     } else {
         issue(&mut r, "发现多个币种，请核对账户归属");
     }
@@ -790,7 +942,7 @@ fn parse_group(
     if ends_on_target || final_date || covered {
         r.date = end.to_string();
     } else {
-        issue(&mut r, "账期未明确覆盖目标月末，请确认截止日期");
+        issue(&mut r, NO_PERIOD);
     }
     if let Some((_, b)) = period {
         if b != end && !final_date && !closing.is_empty() {
@@ -907,7 +1059,7 @@ fn parse_group(
         }
     }
     if r.amounts[0].is_empty() {
-        issue(&mut r, "期末余额待确认");
+        issue(&mut r, NO_CLOSING);
     }
     r
 }

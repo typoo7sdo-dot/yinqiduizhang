@@ -36,6 +36,7 @@ impl<T> Staged<T> {
 }
 #[derive(Default)]
 pub struct Previews {
+    pub change: Option<Staged<crate::changes::Prepared>>,
     pub files: Option<Staged<Vec<Doc>>>,
     pub register: Option<Staged<(PathBuf, String)>>,
 }
@@ -192,7 +193,7 @@ pub fn check_sources(p: &Project, t: &Task) -> Res<()> {
     let issues = source_issues(p, t);
     if let Some(first) = issues.first() {
         return Err(format!(
-            "有 {} 份原件需要重新关联，请检查文件清单。{}",
+            "有 {} 份原件需在文件清单中处理变更、重新关联或移除。{}",
             issues.len(),
             first
         ));

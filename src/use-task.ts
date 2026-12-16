@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { App } from "antd";
 import {
   api,
@@ -6,11 +6,13 @@ import {
   Task,
   Row,
   Doc,
+  SourceStatus,
   Summary,
   Config,
   done,
   file,
   candidates,
+  hasSourceIssues,
   message,
 } from "./data";
 import { useSnapshot } from "./workspace";
@@ -27,11 +29,29 @@ export function useTask() {
   const setTask = (value: Task) => {
     const prior = current.current;
     if (
-      value.source_issues === undefined &&
+      value.retention_warnings === undefined &&
       prior?.id === value.id &&
-      prior.source_issues?.length
+      prior.retention_warnings?.length
     ) {
-      value = { ...value, source_issues: prior.source_issues };
+      value = {
+        ...value,
+        retention_warnings: prior.retention_warnings.filter((warning) =>
+          value.docs.some(
+            (d) => d.selected && warning.startsWith(d.path + " · "),
+          ),
+        ),
+      };
+    }
+    if (
+      value.source_issues === undefined &&
+      value.source_status === undefined &&
+      prior?.id === value.id
+    ) {
+      value = {
+        ...value,
+        source_issues: prior.source_issues,
+        source_status: prior.source_status,
+      };
     }
     const folded = value.rows.filter(
       (r) => r.state === "excluded" && r.duplicate_of,
@@ -52,6 +72,42 @@ export function useTask() {
   const [choosing, choose] = useState(false);
   const problem = (e: unknown) =>
     toast.error({ content: message(e), duration: 6 });
+  const statusRequest = useRef(0);
+  // Only merge file warnings. Reloading the task here would replace the
+  // objects referenced by open review drafts and reset the editor.
+  const refreshSources = useCallback(
+    async (insideOperation = false) => {
+      const t = current.current;
+      if (
+        !t?.docs.some((d) => d.selected) ||
+        (lock.current && !insideOperation)
+      )
+        return;
+      const request = ++statusRequest.current;
+      const valid = () =>
+        current.current === t && request === statusRequest.current;
+      try {
+        const status = await api<SourceStatus[]>("source_status", revision(t));
+        if (
+          !valid() ||
+          JSON.stringify(status) === JSON.stringify(t.source_status)
+        )
+          return;
+        const next = {
+          ...t,
+          source_status: status,
+          source_issues: status.map(
+            (s) => t.docs[s.index].path + " · " + s.message,
+          ),
+        };
+        current.current = next;
+        set(next);
+      } catch (e) {
+        if (valid()) toast.error("核实原件失败，" + message(e));
+      }
+    },
+    [toast],
+  );
   const refresh = async () => {
     const [cfg, rows] = await Promise.all([
       api<Config>("settings"),
@@ -113,7 +169,7 @@ export function useTask() {
     modal.confirm({
       title: "重新识别整份原件？",
       content:
-        "将替换该文件的全部提取结果、人工修改和补录。原记录保留在操作日志中。",
+        "重新识别成功后，原记录、修改和草稿将归入历史版本。涉及的长短号及未达事项需要重新核实。失败时保留原结果。",
       okText: "重新识别",
       cancelText: "取消",
       onOk: () =>
@@ -134,16 +190,26 @@ export function useTask() {
       }
     });
   const append = () => choose(true);
-  const previewImport = (mode: ImportMode) =>
+  const previewImport = (mode: ImportMode, inspectIssues?: () => void) =>
     run(
       async () => {
         if (!task) return;
         const docs = await api<Doc[] | null>("preview_import", {
           ...revision(task),
           mode,
-        });
+        }).finally(() => (mode === "scan" ? refreshSources(true) : undefined));
         if (!docs) return;
         choose(false);
+        if (
+          mode === "scan" &&
+          current.current &&
+          hasSourceIssues(current.current) &&
+          docs.every((d) => !d.selected && /重复|内容已变化/.test(d.error))
+        ) {
+          toast.info("没有新增单据，请在文件清单中处理原件变更或缺失。");
+          inspectIssues?.();
+          return;
+        }
         if (!docs.length) {
           toast.info(
             mode === "scan"
@@ -205,6 +271,7 @@ export function useTask() {
     history,
     config,
     refresh,
+    refreshSources,
     run,
     busy,
     preview,

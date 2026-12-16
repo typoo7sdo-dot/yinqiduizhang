@@ -139,7 +139,7 @@ impl Store {
                 month: t.month,
                 updated: t.updated,
                 files: t.docs.iter().filter(|d| d.selected).count(),
-                done: t.docs.iter().filter(|d| d.done).count(),
+                done: t.docs.iter().filter(|d| d.selected && d.done).count(),
                 ready: t.rows.iter().filter(|r| r.ready()).count(),
                 total: t.rows.len(),
             });
@@ -157,6 +157,7 @@ impl Store {
     }
     pub fn save(&self, t: &mut Task) -> Res<()> {
         crate::manual::guard(t)?;
+        crate::combined::guard(t)?;
         t.conflicts();
         crate::monthly::check_seal(t)?;
         t.updated = next_revision(&t.updated);

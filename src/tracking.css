@@ -85,6 +85,21 @@
 .tr-origin p + p {
   margin-top: 6px;
 }
+.tr-review-note {
+  padding-left: 10px;
+  border-left: 3px solid #b8d9ca;
+  color: #446a5b;
+}
+.tr-source-change {
+  background: #fff7e6;
+  color: #805411;
+  border-radius: 8px;
+  padding: 12px 14px;
+  line-height: 1.65;
+}
+.tr-source-change p {
+  margin: 5px 0 0;
+}
 .tr-detail form {
   display: grid;
   gap: 15px;

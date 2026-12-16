@@ -395,6 +395,7 @@ export function EmptyMonth({
   append,
   scan,
   scope,
+  files,
   folder,
   busy,
 }: {
@@ -402,6 +403,7 @@ export function EmptyMonth({
   append: () => void;
   scan: () => void;
   scope: () => void;
+  files: () => void;
   folder: () => void;
   busy: boolean;
 }) {
@@ -410,6 +412,12 @@ export function EmptyMonth({
       <div className="monthCanvas">
         <div className="monthTitle">
           <h1>{task.month.replace("-", " 年 ")} 月</h1>
+          {!!task.docs.length && (
+            <button disabled={busy} onClick={files} className="inlineLink">
+              <Files size={17} />
+              查看文件清单与历史版本
+            </button>
+          )}
           <button disabled={busy} onClick={folder} className="inlineLink">
             <FolderOpen size={17} />
             打开当月目录

@@ -4,11 +4,13 @@ use crate::Task;
 use serde::Serialize;
 
 mod balances;
+pub(crate) mod intraday;
 mod sources;
 #[cfg(test)]
 mod tests;
 
 pub use balances::amount;
+pub(crate) use balances::exact;
 pub(crate) use sources::bank_key;
 
 pub const MANUAL: &str = "待人工确认";
@@ -55,6 +57,12 @@ enum Decision {
 #[derive(Clone, Default, Debug, Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Check {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub combined_accounts: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub combined_balances: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub intraday: Option<intraday::Proposal>,
     pub company: String,
     pub bank: String,
     pub account: String,
@@ -131,7 +139,15 @@ pub fn reconcile(t: &Task) -> Vec<Check> {
                 Some(action) => Decision::Pending(action),
                 None => c.compare(group.needs_adjustment_review()),
             };
-            c.conclude(decision);
+            if t.rows.iter().any(|r| {
+                t.docs[r.source].pending_replace
+                    && (c.forms.contains(&r.id) || c.banks.contains(&r.id))
+            }) {
+                c.why("该组原件为待换新旧版，请在文件清单替换或确认继续使用");
+                c.conclude(Decision::Pending(NextAction::Review));
+            } else {
+                c.conclude(decision);
+            }
             c
         })
         .collect()

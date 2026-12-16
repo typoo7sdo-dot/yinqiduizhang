@@ -395,6 +395,68 @@
   background: #106552;
   color: white;
 }
+.rvIntraday {
+  font-size: 13px;
+  line-height: 1.7;
+  background: #edf7f2;
+  border: 1px solid #cae4d6;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.review .fields .rvMatchIssues {
+  margin: 4px 0 10px;
+}
+.rvIntraday strong {
+  color: var(--accent);
+  display: block;
+  margin-bottom: 4px;
+}
+.rvIntraday p {
+  color: #795019;
+  margin-top: 5px;
+  line-height: 1.5;
+}
+.intradayActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.intradayConfirm {
+  overflow-wrap: anywhere;
+  padding: 8px 0;
+}
+.intradayConfirm p {
+  margin: 5px 0;
+  color: #53675f;
+}
+.intradayConfirm [role="alert"] {
+  color: #89500e;
+}
+.intradayRows {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 14px 0;
+  border: 1px solid #dce5df;
+  border-radius: 7px;
+}
+.intradayRows :is(td, th) {
+  padding: 11px;
+}
+.intradayRows .ant-checkbox-wrapper {
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.intradayRows :is(td, th):is(:nth-child(4), :nth-child(5)) {
+  text-align: right;
+}
+.intradayRows td:nth-child(4) {
+  color: #106552;
+  font-weight: 600;
+}
 .shell .review .rvIssues {
   padding: 10px 13px;
   background: #fff6dc;

@@ -24,7 +24,7 @@ fn fmt(v: Decimal) -> String {
     v.normalize().to_string()
 }
 
-fn exact(a: Decimal, b: Decimal, add: bool) -> Option<Decimal> {
+pub(crate) fn exact(a: Decimal, b: Decimal, add: bool) -> Option<Decimal> {
     let c = if add {
         a.checked_add(b)
     } else {

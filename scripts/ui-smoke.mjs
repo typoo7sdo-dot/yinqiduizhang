@@ -33,6 +33,9 @@ try {
     const memoryOnly = query.has("memory");
     const manualOnly = query.has("manual") || memoryOnly;
     const duplicateOnly = query.has("duplicates");
+    const filesOnly = query.has("files");
+    const intradayOnly = query.has("intraday");
+    const combinedOnly = query.has("combined");
     const company = "示例一公司";
     const firm = [
       "示例一公司",
@@ -168,6 +171,201 @@ try {
     const branch = "示例银行海港支行";
     const dateEnd = memoryOnly ? "2026-12-31" : "2026-11-30";
     const manual = { banks: [], forms: [], recommendations: [], links: [] };
+    const combined = { banks: [], forms: [], groups: [] };
+    const combinedLog = [];
+    if (combinedOnly) {
+      const main = "001234560001",
+        second = "001234560002";
+      const note = main + "（1,240.75 美元） + " + second + "（825.50 美元）";
+      task.month = "2026-10";
+      task.closing.closed = query.has("closed");
+      task.docs = ["bank", "bank", "form"].map((kind, i) => ({
+        ...doc(kind, i),
+        done: true,
+        company,
+        count: i === 2 ? 2 : 1,
+        path: [
+          "Ecobank 美元对账单.pdf",
+          "Ecobank 余额报告.pdf",
+          "10 月余额调节表.pdf",
+        ][i],
+      }));
+      const due = "2026-10-31";
+      task.rows = [main, second, main].map((account, i) => ({
+        ...row(i),
+        id: "part-" + i,
+        bank: "ECOBANK",
+        account,
+        raw_account: account,
+        currency: "USD",
+        date: i === 1 ? "" : due,
+        page: i === 2 ? 2 : 1,
+        end_page: i === 2 ? 2 : 1,
+        state: i === 1 ? "pending" : "auto",
+        amounts: [["1240.75"], [""], Array(4).fill("2066.25")][i],
+        candidates: i === 1 ? ["825.50"] : [],
+        issues: i === 1 ? ["仅有期初余额，请核实"] : [],
+        evidence: [
+          ["Account Number\t" + main, "Closing balance\tUSD 1,240.75"],
+          [
+            "Account Balances Report",
+            "Account Number\t" + second,
+            "Opening Ledger\tUSD 825.50",
+          ],
+          [
+            "银行余额调节表",
+            "账号\t" + main,
+            "币种\tUSD",
+            "截止日\t" + due,
+            "企业日记账余额\t2,066.25",
+            "银行余额\t2,066.25",
+            "合并依据",
+            note,
+          ],
+        ][i],
+      }));
+      const members = task.rows.map((r, i) => ({
+        id: r.id,
+        company,
+        bank: r.bank,
+        currency: r.currency,
+        date: due,
+        account: r.account,
+        amount: r.amounts[0] || r.candidates[0],
+        opening: i === 1,
+        report_date: i === 1 ? "2026-11-03" : "",
+      }));
+      combined.banks = [
+        members[0],
+        members[1],
+        { ...members[0], company: firm[1], account: "foreign", id: "foreign" },
+      ];
+      combined.forms = [members[2]];
+      combined.groups = [
+        {
+          form_id: members[2].id,
+          bank_ids: [members[0].id, members[1].id],
+          note,
+          confirmed: false,
+          warning: query.has("warning") ? "请核实备注与原件金额" : "",
+        },
+      ];
+      window.readCombined = () => combinedLog;
+    }
+    function applyCombined(payload) {
+      const group = combined.groups[0];
+      if (
+        !group ||
+        task.closing.closed ||
+        payload.form_id !== group.form_id ||
+        group.warning
+      )
+        throw Error("不可修改的合并组");
+      const link = payload.action === "link";
+      if (group.confirmed === link || (!link && payload.action !== "undo"))
+        throw Error("合并操作错误");
+      if (
+        link &&
+        (!payload.verified ||
+          !payload.opening_verified ||
+          !payload.note ||
+          JSON.stringify(payload.bank_ids) !== JSON.stringify(group.bank_ids))
+      )
+        throw Error("请核实所选的分户和期初余额口径");
+      group.confirmed = link;
+      combinedLog.push(payload.action);
+      Object.assign(
+        task.rows[1],
+        link
+          ? { date: "2026-10-31", state: "confirmed", amounts: ["825.50"] }
+          : { date: "", state: "pending", amounts: [""] },
+      );
+      combined.banks[1].opening = !link;
+      return save();
+    }
+    // Deliberately shuffle the form pages. All three bank rows share one
+    // source and page, and the two USD accounts need separate identities.
+    const intraday = [];
+    const batches = [];
+    if (intradayOnly) {
+      task.docs = ["bank", "form"].map((kind, i) => ({
+        ...doc(kind, i),
+        company,
+        path: i ? "示例余额调节表.pdf" : "Ecobank 示例账户汇总.pdf",
+        done: true,
+        count: i ? 3 : 1,
+      }));
+      for (const [i, [currency, available, page]] of [
+        ["USD", "1240.75", 3],
+        ["GHS", "63000.00", 1],
+        ["USD", "825.50", 2],
+      ].entries()) {
+        const account = "000000000000" + (i + 1);
+        const formBalance =
+          i === 2 && query.has("difference") ? "825.51" : available;
+        const bank = {
+          ...row(0),
+          id: "eco-" + i,
+          bank: "ECOBANK",
+          layout: "ecobank-intraday",
+          account,
+          raw_account: account,
+          currency: "",
+          date: "",
+          amounts: [""],
+          candidates: [available],
+          issues: ["仅见可用余额，请核实月末账面余额"],
+          evidence: [
+            "Account : " + account + "\tOpening Available : " + available,
+            "Account Name : EXAMPLE LTD\tCurrent Available : " + available,
+            "No Activities Found To Display",
+          ],
+        };
+        const form = {
+          ...row(1),
+          id: "eco-form-" + page,
+          bank: "ECO",
+          page,
+          end_page: page,
+          account,
+          raw_account: account,
+          currency,
+          amounts: Array(4).fill(formBalance),
+          blanks: Array(4).fill(false),
+          candidates: [],
+          evidence: ["开户银行：ECO\t账号：" + account + "\t币种：" + currency],
+        };
+        intraday.push({ bank, form, agrees: formBalance === available });
+      }
+      task.rows = [
+        ...intraday.map((p) => p.bank),
+        ...intraday.map((p) => p.form).sort((a, b) => a.page - b.page),
+      ];
+      window.readTestIntraday = () => ({
+        batches,
+        pending: intraday
+          .filter(({ bank }) => bank.state === "pending")
+          .map(({ bank }) => bank.id),
+      });
+    }
+    function confirmIntraday(ids) {
+      const eligible = intraday.filter(
+        ({ bank, agrees }) => bank.state === "pending" && agrees,
+      );
+      const expected = eligible.map(({ bank }) => bank.id);
+      if (!expected.length || JSON.stringify(ids) !== JSON.stringify(expected))
+        throw Error("应仅提交同一页核实通过的对账单记录 ID");
+      batches.push(ids);
+      for (const { bank, form } of eligible) {
+        Object.assign(bank, {
+          currency: form.currency,
+          date: form.date,
+          amounts: [bank.candidates[0]],
+          state: "confirmed",
+        });
+      }
+      return save();
+    }
     const recommended = {
       bank_id,
       form_id,
@@ -259,16 +457,18 @@ try {
         "企业调节后余额\t15,640.80",
         "银行调节后余额\t15,640.80",
       ];
-      recommended.reason = "公司、银行和币种与上月匹配记忆一致";
+      recommended.reason = "公司、银行和币种与其他月份匹配记忆一致";
       manual.hints = [
         {
           bank_id,
           form_id,
           account: local,
           bank: branch,
-          month: "2026-11",
+          month: query.has("earlier") ? "2027-01" : "2026-11",
           state: "suggest",
-          reason: "本月期初与上月期末一致，请核实账户及账期",
+          reason: query.has("earlier")
+            ? "请核实账户及账期"
+            : "本月期初与上月期末一致，请核实账户及账期",
         },
       ];
     }
@@ -508,6 +708,133 @@ try {
       } else throw Error("重复记录处理参数错误");
       return save();
     }
+    // File slots are permanent. Restoring an original appends a new slot and
+    // leaves the archived one hidden, even when both have the same filename.
+    const versions = [],
+      fileEvents = [];
+    let staged;
+    if (filesOnly) {
+      task.docs = [
+        "月末美元对账单.pdf",
+        "结算户流水.pdf",
+        "结算户旧副本.pdf",
+        "外币余额调节表.xlsx",
+      ].map((name, i) => ({
+        ...doc(i === 3 ? "form" : "bank", i),
+        company,
+        path: company + "/" + name,
+        done: true,
+        count: 1,
+        sheets: i === 3 ? ["调节表"] : [],
+      }));
+      // A prior failed import has no usable records. Only this stale slot
+      // can be merged into the replacement of the overwritten statement.
+      task.docs[2].count = 0;
+      task.docs[2].error = "文件无法识别";
+      task.rows = [0, 1, 3].map((i) => ({
+        ...row(i),
+        state: "confirmed",
+        issues: [],
+      }));
+      task.closing.closed = true;
+      task.closing.versions.push({
+        operator: "测试经办人",
+        at: "2026-12-01 09:00:00",
+        open: 0,
+        checks: [],
+      });
+      task.source_status = [
+        { index: 1, state: "changed", message: "原件内容已变更" },
+        { index: 2, state: "missing", message: "找不到原件" },
+        { index: 3, state: "changed", message: "原件内容已变更" },
+      ];
+      window.readTestFiles = () => ({
+        events: fileEvents,
+        active: task.docs.flatMap((d, i) => (d.selected ? [i] : [])),
+        closed: task.closing.closed,
+        statuses: task.source_status.length,
+      });
+    }
+    function previewChange({ index, action }) {
+      const d = task.docs[index];
+      fileEvents.push([action, index]);
+      if (action === "replace")
+        throw Error(
+          "未识别到账户或余额，请检查文件、单据类型和内容。旧记录已保留",
+        );
+      const original = task.rows.filter((r) => r.source === index);
+      let rows = original;
+      if (action === "restore")
+        rows = versions.find((v) => v.index === index).rows;
+      if (action === "remove") rows = [];
+      if (action === "current")
+        rows = [{ ...original[0], amounts: ["1530.75"] }];
+      const merge = action === "current" ? [2] : [];
+      const token = "preview-" + fileEvents.length;
+      staged = { token, index, action, rows, merge };
+      return structuredClone({
+        token,
+        action,
+        company: d.company,
+        kind: d.kind,
+        name: d.path.split("/").pop(),
+        pages: d.count,
+        rows,
+        accounts: rows.length,
+        affected: 1,
+        old_rows: original.length,
+        manual: original.length,
+        pairs: 0,
+        tracking: 0,
+        drafts: 0,
+        merge,
+        warnings: merge.length ? ["旧副本已失效，合并后仅保留新版本"] : [],
+      });
+    }
+    function commitChange({ token, reopen, merge }) {
+      if (
+        !staged ||
+        token !== staged.token ||
+        reopen !== task.closing.closed ||
+        merge !== Boolean(staged.merge.length)
+      )
+        throw Error("预览令牌、重开或合并选择不一致");
+      const { index, action, rows } = staged;
+      const d = task.docs[index];
+      fileEvents.push(["commit", action, reopen, merge]);
+      task.closing.closed = false;
+      for (const i of [index, ...staged.merge]) {
+        task.source_status = task.source_status.filter((s) => s.index !== i);
+        if (action === "keep" || action === "accept") {
+          d.pending_replace = action === "keep";
+          continue;
+        }
+        if (action === "restore") continue;
+        versions.push({
+          index: i,
+          active: action === "remove" ? null : task.docs.length,
+          doc: { ...task.docs[i] },
+          action: action === "remove" ? "移除文件" : "替换文件",
+          at: "2026-12-01 11:20:00",
+          available: true,
+          rows: task.rows.filter((r) => r.source === i),
+          drafts: 0,
+        });
+        task.docs[i].selected = false;
+        task.rows = task.rows.filter((r) => r.source !== i);
+      }
+      if (action === "restore" || action === "current") {
+        const source = task.docs.length;
+        if (action === "restore")
+          versions.find((v) => v.index === index).active = source;
+        task.docs.push({ ...d, selected: true });
+        task.rows.push(
+          ...rows.map((r) => ({ ...r, source, id: "new-" + source })),
+        );
+      }
+      staged = undefined;
+      return save();
+    }
     function snapshot() {
       const j = task.rows[0]?.journal ?? "",
         pending = task.rows[0]?.state !== "confirmed";
@@ -559,6 +886,117 @@ try {
         status: "待人工确认",
         verified: false,
       };
+      if (combinedOnly) {
+        const [b1, b2, form] = task.rows;
+        const group = combined.groups[0],
+          linked = group.confirmed;
+        const pair = {
+          ...common,
+          bank: b1.bank,
+          account: b1.account,
+          date: form.date,
+          forms: [form.id],
+          banks: linked ? group.bank_ids : [b1.id],
+          statement: linked ? "2066.25" : "1240.75",
+          journal: "2066.25",
+          form_bank: "2066.25",
+          adjusted_bank: "2066.25",
+          adjusted_book: "2066.25",
+          status: linked ? "余额一致" : "待人工确认",
+          reason: linked ? "合计与账面余额相符" : "请核实调节表备注",
+          next_action: linked ? "done" : "review",
+          combined_accounts: linked ? [b1.account, b2.account] : [],
+          note: linked ? group.note : "",
+          initial_diff: linked ? "0" : "",
+        };
+        return {
+          ...empty,
+          combined: structuredClone(combined),
+          checks: linked
+            ? [pair]
+            : [
+                pair,
+                {
+                  ...common,
+                  bank: b2.bank,
+                  account: b2.account,
+                  statement: "",
+                  date: "",
+                  banks: [b2.id],
+                  next_action: "review",
+                  reason: "核实期初余额",
+                },
+              ],
+        };
+      }
+      if (intradayOnly) {
+        return {
+          ...empty,
+          gate: { ...empty.gate, issues: ["请先核定本月应对账清单"] },
+          export: {
+            ...empty.export,
+            bank: intraday.filter((p) => p.bank.state === "confirmed").length,
+            form: intraday.length,
+          },
+          checks: intraday.map(({ bank, form, agrees }) => {
+            const confirmed = bank.state === "confirmed";
+            return {
+              ...common,
+              bank: bank.bank,
+              banks: [bank.id],
+              forms: [form.id],
+              bank_source: task.docs[0].path + " · 第 1 页",
+              form_source: task.docs[1].path + " · 第 " + form.page + " 页",
+              account: bank.account,
+              currency: form.currency,
+              statement: bank.amounts[0],
+              journal: form.amounts[0],
+              journal_source: "余额调节表",
+              form_bank: form.amounts[1],
+              adjusted_book: form.amounts[2],
+              adjusted_bank: form.amounts[3],
+              initial_diff: confirmed ? "0" : "",
+              status: confirmed ? "余额一致" : "待人工确认",
+              next_action: confirmed ? "done" : "review",
+              reason: confirmed ? "余额一致" : "请核实可用余额和账期",
+              intraday: confirmed
+                ? null
+                : {
+                    available: bank.candidates[0],
+                    report_date: "2026-12-01",
+                    agrees,
+                  },
+            };
+          }),
+        };
+      }
+      if (filesOnly) {
+        const eligible = task.rows.filter(
+          (r) => !task.docs[r.source].pending_replace,
+        );
+        return {
+          ...empty,
+          export: {
+            ...empty.export,
+            bank: eligible.filter((r) => task.docs[r.source].kind === "bank")
+              .length,
+            form: eligible.filter((r) => task.docs[r.source].kind === "form")
+              .length,
+          },
+          checks: task.rows.map((r) => {
+            const bank = task.docs[r.source].kind === "bank";
+            return {
+              ...common,
+              account: r.account,
+              banks: bank ? [r.id] : [],
+              forms: bank ? [] : [r.id],
+              statement: bank ? r.amounts[0] : "",
+              next_action: bank ? "journal" : "statement",
+              reason: bank ? "需补录日记账" : "未匹配到银行原始对账单",
+            };
+          }),
+        };
+      }
       if (duplicateOnly) {
         const resolved = task.rows[1].state === "excluded";
         return {
@@ -783,9 +1221,16 @@ try {
       };
     }
     let active = null;
-    let seen = manualOnly || duplicateOnly;
+    let seen =
+      manualOnly || duplicateOnly || filesOnly || intradayOnly || combinedOnly;
     let hasMonth = seen;
     const draft = new Map();
+    if (intradayOnly)
+      window.setIntradayDraft = (present) => {
+        const peer = intraday[0].form;
+        if (present) draft.set(peer.id, { ...peer, note: "复核中" });
+        else draft.delete(peer.id);
+      };
     const name = "示例集团银企对账";
     const root = "E:/对账项目/" + name;
     window.__TAURI_INTERNALS__ = {
@@ -849,6 +1294,17 @@ try {
               : [];
           case "get_task":
             return structuredClone(task);
+          case "source_status":
+            return structuredClone(task.source_status ?? []);
+          case "open_original":
+            fileEvents.push(["open", a.index]);
+            return;
+          case "preview_change":
+            return previewChange(a);
+          case "commit_change":
+            return commitChange(a);
+          case "file_history":
+            return structuredClone(versions);
 
           case "process_doc": {
             let d = task.docs[a.index];
@@ -901,7 +1357,10 @@ try {
             return save();
           case "workspace_snapshot":
             return snapshot();
+          case "confirm_intraday":
+            return confirmIntraday(a.bankIds);
           case "monthly_action":
+            if (a.area === "combined") return applyCombined(a.payload);
             if (a.area === "manual") return manualAction(a.payload);
             if (a.area === "scope" && a.payload.op === "defer") {
               const { id, deferred: pause } = a.payload;
@@ -937,7 +1396,17 @@ try {
             }
             throw Error(a.area);
           case "preview":
-            if (manualOnly || duplicateOnly)
+            if (intradayOnly)
+              return {
+                text: [
+                  "Intra Day Account Summary Report",
+                  "Report Date/Time: 12/01/2026 08:35:35 AM",
+                  ...task.rows
+                    .filter((r) => r.source === a.index && r.page === a.page)
+                    .flatMap((r) => r.evidence),
+                ].join("\n"),
+              };
+            if (manualOnly || duplicateOnly || combinedOnly)
               return { text: task.rows[a.index].evidence.join("\n") };
             return { text: "账号\t000321\n余额\t1000.00" };
           case "review":
@@ -955,7 +1424,12 @@ try {
           case "export_checks":
             return "CHECKS.xlsx";
           case "export_excel":
-            if (a.partial !== (task.rows[0].state === "pending"))
+            if (
+              a.partial !==
+              (filesOnly
+                ? task.docs.some((d) => d.pending_replace)
+                : task.rows[0].state === "pending")
+            )
               throw Error("导出范围错误");
             return "BALANCES.xlsx";
           default:
@@ -970,6 +1444,7 @@ try {
   const nav = async (name) => {
     if (
       [
+        "文件清单",
         "银行对账单",
         "余额调节表",
         "应对账清单",
@@ -1543,6 +2018,381 @@ try {
   await dialog.getByRole("button", { name: "继续新增" }).click();
   await review.locator(".rvInspectorTitle .tag.draft").waitFor();
   assert.deepEqual((await duplicates()).calls, ["choose", "add"]);
+
+  // The project was already closed when two originals changed on disk.
+  await page.goto("http://bankdesk.test/?files=1");
+  await page.locator(".recentList button").first().click();
+  await page.locator(".overview").waitFor();
+  await nav("文件清单");
+  const fileState = () => page.evaluate(() => window.readTestFiles());
+  const fileRows = page.locator(".fileList tbody tr");
+  const fileRow = (name) => fileRows.filter({ hasText: name });
+  const original = fileRow("月末美元对账单.pdf");
+  const changed = fileRow("结算户流水.pdf");
+  const missing = fileRow("结算户旧副本.pdf");
+  const formRow = fileRow("外币余额调节表.xlsx");
+  const actionButton = (area, name) =>
+    area.getByRole("button", { name, exact: true });
+  const menu = page.locator(".ant-dropdown:visible");
+  const openFileMenu = async () => {
+    await actionButton(original, "更多").click();
+    await menu.getByText("查看原件", { exact: true }).waitFor();
+  };
+  const captureDialog = async (stage) => {
+    if (!screenshots) return;
+    await page.mouse.move(1, 1);
+    await modal.first().waitFor({ state: "visible" });
+    await modal.first().evaluate(async (element) => {
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      await Promise.allSettled(
+        element.getAnimations().map((animation) => animation.finished),
+      );
+    });
+    await page
+      .locator(".ant-message-notice:visible")
+      .first()
+      .waitFor({ state: "hidden", timeout: 12000 });
+    await capture(stage);
+  };
+  const confirmFile = async (name, required) => {
+    const submit = actionButton(modal, name);
+    await submit.waitFor();
+    if (required) {
+      assert(await submit.isDisabled(), "必须先确认重开或合并");
+      await modal.getByLabel(required).check();
+    }
+    await submit.click();
+    await modal.first().waitFor({ state: "hidden" });
+  };
+  await actionButton(missing, "重新关联原件").waitFor();
+  await actionButton(changed, "使用新版本").waitFor();
+  assert.equal(await fileRows.count(), 4);
+  await click("导出 Excel");
+  await modal.getByText("导出前需核实原件").waitFor();
+  await actionButton(modal, "前往文件清单").click();
+  await modal.waitFor({ state: "hidden" });
+  await openFileMenu();
+  for (const name of ["重新识别", "重新关联原件", "历史版本", "移除文件"])
+    await menu.getByText(name, { exact: true }).waitFor();
+  await capture("files");
+  await menu.getByText("查看原件").click();
+  await menu.waitFor({ state: "hidden" });
+  await openFileMenu();
+  await menu.getByText("替换文件").click();
+  await page.getByText(/未识别到账户或余额.*旧记录已保留/).waitFor();
+  await menu.waitFor({ state: "hidden" });
+  assert.deepEqual(await fileState(), {
+    events: [
+      ["open", 0],
+      ["replace", 0],
+    ],
+    active: [0, 1, 2, 3],
+    closed: true,
+    statuses: 3,
+  });
+  assert.equal(await modal.count(), 0);
+  await openFileMenu();
+  await menu.getByText("移除文件").click();
+  await confirmFile("确认移除", /重开本月/);
+  await original.waitFor({ state: "detached" });
+  assert.equal(await fileRows.count(), 3);
+  assert.equal((await fileState()).closed, false);
+
+  await actionButton(page, "历史版本").click();
+  await modal
+    .getByText(/月末美元对账单/)
+    .first()
+    .waitFor();
+  await actionButton(modal, "查看记录").click();
+  await modal
+    .getByText(/000321/)
+    .first()
+    .waitFor();
+  await captureDialog("file-history");
+  await actionButton(modal, "恢复此版本").click();
+  await confirmFile("确认恢复");
+  await original.waitFor();
+  assert.equal(await original.count(), 1, "历史槽位不可在文件清单重复显示");
+  assert.deepEqual((await fileState()).active, [1, 2, 3, 4]);
+
+  await actionButton(formRow, "保留原版本").click();
+  await confirmFile("保留原版本");
+  await formRow.getByText("待换新", { exact: true }).waitFor();
+  await actionButton(formRow, "替换文件").waitFor();
+  await actionButton(changed, "使用新版本").click();
+  await modal
+    .getByText(/1,530\.75/)
+    .first()
+    .waitFor();
+  await modal.getByLabel(/合并重复文件/).waitFor();
+  await captureDialog("file-change");
+  await confirmFile("确认替换", /合并重复文件/);
+  await missing.waitFor({ state: "detached" });
+  assert.equal(await fileRows.count(), 3);
+  assert.equal(await changed.count(), 1);
+
+  // Once the other source issues are gone, the retained version still
+  // prevents final exports. Only the two active statements are eligible.
+  await click("导出 Excel");
+  await modal
+    .getByText(/银行对账单\s*2\s*条，银行余额调节表\s*0\s*条/)
+    .waitFor();
+  assert(await actionButton(modal, "仅导出已通过记录").isDisabled());
+  assert.equal(await actionButton(modal, "导出月末余额").count(), 0);
+  assert.equal(await actionButton(modal, "导出全部对账结果").count(), 0);
+  await actionButton(modal, "导出初核报告").click();
+  await success("CHECKS.xlsx");
+  await click("导出 Excel");
+  await modal.locator(".ack input").check();
+  await actionButton(modal, "仅导出已通过记录").click();
+  await success("BALANCES.xlsx");
+  await actionButton(formRow, "继续使用旧版").click();
+  await confirmFile("继续使用旧版");
+  assert.equal(await formRow.getByText("待换新", { exact: true }).count(), 0);
+  assert.deepEqual(await fileState(), {
+    events: [
+      ["open", 0],
+      ["replace", 0],
+      ["remove", 0],
+      ["commit", "remove", true, false],
+      ["restore", 0],
+      ["commit", "restore", false, false],
+      ["keep", 3],
+      ["commit", "keep", false, false],
+      ["current", 1],
+      ["commit", "current", false, true],
+      ["accept", 3],
+      ["commit", "accept", false, false],
+    ],
+    active: [3, 4, 5],
+    closed: false,
+    statuses: 0,
+  });
+
+  // Same-page accounts are paired independently. Available balances remain
+  // proposals until the reviewer explicitly attests to the month-end basis.
+  const intradayState = () => page.evaluate(() => window.readTestIntraday());
+  const intradayPanel = review.locator(".rvIntraday");
+  const openIntraday = async (account) => {
+    await resultRows.filter({ hasText: account }).click();
+    await actionButton(page.locator(".checkDetail"), "复核可用余额").click();
+    await intradayPanel.waitFor();
+    await review
+      .locator(".grid")
+      .getByText("Intra Day Account Summary Report")
+      .waitFor();
+  };
+  await page.setViewportSize({ width: 1366, height: 768 });
+  for (const difference of [false, true]) {
+    await page.goto(
+      "http://bankdesk.test/?intraday=1" + (difference ? "&difference=1" : ""),
+    );
+    await page.locator(".recentList button").first().click();
+    await page.locator(".overview").waitFor();
+    await nav("账户核对");
+    await resultRows.first().waitFor();
+    assert.equal(await resultRows.count(), 3);
+    for (const [account, currency, amount] of [
+      ["0000000000001", "USD", "1,240.75"],
+      ["0000000000002", "GHS", "63,000.00"],
+      ["0000000000003", "USD", "825.50"],
+    ]) {
+      const record = resultRows.filter({ hasText: account });
+      assert.equal(await record.count(), 1);
+      const content = await record.innerText();
+      for (const expected of [
+        currency,
+        amount,
+        "已按账号配对",
+        "可用余额候选",
+        "待人工确认",
+      ])
+        assert(content.includes(expected), account + " 应显示 " + expected);
+    }
+    if (!difference) await capture("ecobank-checks");
+    // Start at the second row so that the command cannot just take the
+    // current row and the following ones or use the form's page order.
+    await openIntraday("0000000000002");
+    const applyOne = actionButton(intradayPanel, "带入本条候选");
+    await applyOne.waitFor();
+    const amountInput = review.locator(".rvSingleAmount input");
+    assert.equal(await amountInput.inputValue(), "");
+    const ids = difference ? ["eco-0", "eco-1"] : ["eco-0", "eco-1", "eco-2"];
+    const batch = actionButton(intradayPanel, `核实本页 ${ids.length} 户`);
+    await batch.waitFor();
+    const accept = actionButton(modal, `确认采用 ${ids.length} 户`);
+    if (!difference) {
+      await capture("ecobank-review");
+      // Even an unsaved form from another account on the same page
+      // must block this confirmation, without writing any bank amounts.
+      await page.evaluate(() => window.setIntradayDraft(true));
+      await batch.click();
+      await modal.getByText(/存在未提交的复核草稿/).waitFor();
+      assert(await accept.isDisabled());
+      await actionButton(modal, "返回核实").click();
+      await modal.waitFor({ state: "hidden" });
+      await page.evaluate(() => window.setIntradayDraft(false));
+    }
+    await batch.click();
+    await modal.getByText("确认本页可用余额", { exact: true }).waitFor();
+    const candidates = modal.locator(".intradayConfirm tbody tr");
+    assert.equal(await candidates.count(), ids.length);
+    assert.equal(
+      await candidates.filter({ hasText: "0000000000003" }).count(),
+      difference ? 0 : 1,
+      "金额不一致的账户不能混入批量确认",
+    );
+    assert.deepEqual(
+      await candidates.locator("td:last-child").allTextContents(),
+      ["第 3 页", "第 1 页", "第 2 页"].slice(0, ids.length),
+    );
+    const evidence = modal.getByRole("checkbox", { name: /我已核实/ });
+    assert(!(await evidence.isChecked()));
+    assert(await accept.isDisabled());
+    assert.deepEqual((await intradayState()).batches, []);
+    await evidence.check();
+    assert(await accept.isEnabled());
+    if (!difference) {
+      await captureDialog("ecobank-confirm");
+      const third = modal.getByRole("checkbox", {
+        name: /选择账号 0000000000003/,
+      });
+      await third.uncheck();
+      assert(!(await evidence.isChecked()));
+      assert(await actionButton(modal, "确认采用 2 户").isDisabled());
+      await third.check();
+      await evidence.check();
+    }
+    await accept.click();
+    await modal.waitFor({ state: "hidden" });
+    await page
+      .locator(".checkDetail")
+      .getByText("余额一致", { exact: true })
+      .first()
+      .waitFor();
+    assert.deepEqual(await intradayState(), {
+      batches: [ids],
+      pending: difference ? ["eco-2"] : [],
+    });
+    await close();
+    assert.equal(
+      await resultRows.locator(".tag").filter({ hasText: "余额一致" }).count(),
+      ids.length,
+    );
+    if (difference) {
+      await openIntraday("0000000000003");
+      assert.equal(await intradayPanel.getByText(/核实本页/).count(), 0);
+      await applyOne.click();
+      assert.equal(
+        await amountInput.inputValue(),
+        "825.50",
+        "候选必须取自银行原件",
+      );
+      assert.equal(
+        await review.getByLabel("币种", { exact: true }).inputValue(),
+        "USD",
+      );
+      assert.equal(
+        await review.getByLabel("截止日期", { exact: true }).inputValue(),
+        "2026-11-30",
+      );
+      assert.deepEqual((await intradayState()).pending, ["eco-2"]);
+    }
+  }
+  // An earlier period may use a later identity recommendation but keeps
+  // its own statement amounts, cutoff and verification gates.
+  await page.goto("http://bankdesk.test/?memory=1&earlier=1");
+  await page.locator(".recentList button").first().click();
+  await page.locator(".overview").waitFor();
+  await nav("账户核对");
+  await openManual();
+  await board
+    .locator(".mmHints")
+    .filter({ hasText: "2027-01" })
+    .first()
+    .waitFor();
+  assert.equal(await account.inputValue(), "0012345678");
+  assert.equal(await input("截止日期").inputValue(), "2026-12-31");
+  assert(await confirmMatch.isDisabled());
+
+  const cb = page.locator(".combineView");
+  const cbButton = (name) => actionButton(cb, name);
+  const startCombined = async (suffix = "") => {
+    await page.goto("http://bankdesk.test/?combined=1" + suffix);
+    await page.locator(".recentList button").first().click();
+    await page.locator(".overview").waitFor();
+    await nav("账户核对");
+    await resultRows.first().waitFor();
+    await page
+      .locator(".checks")
+      .getByRole("button", { name: /合并对账/ })
+      .click();
+    await cb.locator(".grid").getByText("银行余额调节表").waitFor();
+  };
+  await startCombined();
+  const openingCheck = cb.getByRole("checkbox", {
+    name: /已核实标注的期初余额/,
+  });
+  const contentsCheck = cb.getByRole("checkbox", { name: /已核实所选账户/ });
+  const cbSubmit = cbButton("确认合并");
+  assert.equal(await cb.locator(".cbScroll tbody tr").count(), 2);
+  assert.deepEqual(await cb.locator(".cbAmounts strong").allTextContents(), [
+    "2,066.25",
+    "2,066.25",
+    "0",
+  ]);
+  assert(await cbSubmit.isDisabled());
+  await capture("combined");
+  await cbButton("查看001234560002对账单").click();
+  await cb.locator(".grid").getByText("Opening Ledger").waitFor();
+  await contentsCheck.check();
+  assert(await cbSubmit.isDisabled());
+  await openingCheck.check();
+  assert(await cbSubmit.isEnabled());
+  await cbSubmit.click();
+  await actionButton(page.locator(".checkDetail"), "查看合并").waitFor();
+  assert.equal(await detailSources.count(), 3);
+  await close();
+  await page.getByLabel("对账搜索").fill("001234560002");
+  assert.equal(await resultRows.count(), 1);
+  await resultRows.first().click();
+  await actionButton(page.locator(".checkDetail"), "查看合并").click();
+  await cbButton("解除合并").click();
+  await page
+    .locator(".ant-modal-confirm")
+    .getByRole("button", { name: "确认解除" })
+    .click();
+  await actionButton(page.locator(".checkDetail"), "核实合并建议").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.readCombined()), [
+    "link",
+    "undo",
+  ]);
+  await actionButton(page.locator(".checkDetail"), "核实合并建议").click();
+  await cbButton("手工合并").click();
+  assert.equal(
+    await cb.locator(".cbScroll tbody tr").count(),
+    2,
+    "不可选其他公司同币种的银行账户",
+  );
+  assert(await cbSubmit.isDisabled());
+  await cb.getByRole("checkbox", { name: "选择账号 001234560002" }).check();
+  await cb
+    .getByRole("textbox", { name: "合并依据" })
+    .fill("已核实银行合并说明");
+  await contentsCheck.check();
+  await openingCheck.check();
+  assert(await cbSubmit.isEnabled());
+  await cb.getByRole("checkbox", { name: "选择账号 001234560001" }).uncheck();
+  assert(await cbSubmit.isDisabled());
+  assert(!(await contentsCheck.isChecked()));
+  await startCombined("&warning=1");
+  assert(await cbSubmit.isDisabled());
+  assert(await contentsCheck.isDisabled());
+  await startCombined("&closed=1");
+  assert(await cbSubmit.isDisabled());
+  assert(await openingCheck.isDisabled());
   assert.deepEqual(errors, []);
   console.log("UI smoke passed");
 } finally {

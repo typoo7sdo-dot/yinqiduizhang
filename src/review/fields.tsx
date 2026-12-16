@@ -17,6 +17,7 @@ export function evidencePage(r: Row, value: string) {
 
 type Props = {
   row: Row;
+  intraday?: boolean;
   task: Task;
   edit: (change: Partial<Row>) => void;
   focus: (s: string) => void;
@@ -27,6 +28,7 @@ type Props = {
 
 export function Fields({
   row: r,
+  intraday,
   task,
   edit,
   focus,
@@ -103,7 +105,7 @@ export function Fields({
           币种
           <input
             value={r.currency}
-            placeholder="USD"
+            placeholder={intraday ? "三位币种代码" : "USD"}
             maxLength={3}
             onChange={(e) => edit({ currency: e.target.value.toUpperCase() })}
           />
@@ -174,7 +176,10 @@ export function Fields({
       </div>
       {!form && !!r.candidates.length && (
         <>
-          <small>余额候选 · 点击带入，核实后再确认</small>
+          <small>
+            {r.layout === "ecobank-intraday" ? "可用余额候选" : "余额候选"}
+            {" · 点击带入，核实后再确认"}
+          </small>
           <div className="chips">
             {r.candidates.map((v) => (
               <button

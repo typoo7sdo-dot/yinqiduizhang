@@ -127,7 +127,7 @@ pub(super) async fn restore_backup(app: AppHandle, session: String) -> Res<Strin
     .await
 }
 
-fn launch(path: &Path) -> Res<()> {
+pub(super) fn launch(path: &Path) -> Res<()> {
     use std::{ffi::c_void, os::windows::ffi::OsStrExt};
     #[link(name = "shell32")]
     extern "system" {

@@ -3,6 +3,8 @@
     windows_subsystem = "windows"
 )]
 mod bank;
+mod changes;
+mod combined;
 mod duplicates;
 mod engine;
 mod export;
@@ -24,6 +26,7 @@ mod report;
 mod scope;
 mod storage;
 mod tracking;
+mod withdraw;
 mod workspace;
 pub use model::*;
 use std::path::PathBuf;
@@ -33,6 +36,13 @@ fn main() {
     let mut args = std::env::args_os().skip(1);
     match args.next().and_then(|v| v.into_string().ok()).as_deref() {
         Some("--worker") => engine::worker(),
+        #[cfg(not(feature = "desktop"))]
+        Some("--restore-original") => {
+            if let Err(message) = changes::restore_original(args.collect()) {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        }
         #[cfg(not(feature = "desktop"))]
         Some("--audit") => {
             let dir = PathBuf::from(args.next().expect("project directory"));

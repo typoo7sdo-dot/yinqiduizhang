@@ -25,6 +25,9 @@ pub const BANK: &str = "01_银行对账单";
 pub const FORM: &str = "02_余额调节表";
 pub const REGISTER: &str = "03_账户台账";
 pub const OUTPUT: &str = "04_导出结果";
+pub const VERSIONS: &str = "05_历史版本";
+pub const REMOVED: &str = "06_已移除文件";
+pub(crate) use paths::ensure_dir as subdir;
 const META: &str = ".bankdesk";
 const DB: &str = ".bankdesk/bankdesk.db";
 const MANIFEST: &str = ".bankdesk/project.json";
@@ -154,6 +157,7 @@ pub fn open(root: &Path) -> Res<Project> {
     };
     let store = project.db()?;
     verify(&store.0, &project.id)?;
+    crate::changes::recover(&project, &store)?;
     Ok(project)
 }
 

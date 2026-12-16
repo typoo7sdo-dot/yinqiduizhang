@@ -34,18 +34,36 @@ fn cutoff(a: &Account, end: &str) -> String {
     }
 }
 
+// One combined decision covers several register identities. Ordinary duplicate
+// or conflicting statements still represent one unresolved account.
+fn members(c: &Check) -> impl Iterator<Item = Account> + '_ {
+    let numbers = if c.combined_accounts.is_empty() {
+        std::slice::from_ref(&c.account)
+    } else {
+        c.combined_accounts.as_slice()
+    };
+    numbers.iter().map(move |number| Account {
+        account: number.clone(),
+        ..Account::from_check(c, c.date.clone())
+    })
+}
+
 pub fn is_waived(t: &Task, c: &Check) -> bool {
-    if !t.scope.confirmed {
+    if !t.scope.confirmed
+        || (!c.combined_accounts.is_empty() && c.combined_accounts.len() != c.banks.len())
+    {
         return false;
     }
     let start = format!("{}-01", t.month);
     let end = month_end(&t.month).unwrap_or_default();
-    let key = Account::from_check(c, String::new()).key();
-    t.scope.accounts.iter().any(|a| {
-        !a.waiver.is_empty()
-            && a.active(&start, &end)
-            && a.key() == key
-            && c.date == cutoff(a, &end)
+    members(c).all(|member| {
+        let key = member.key();
+        t.scope.accounts.iter().any(|a| {
+            !a.waiver.is_empty()
+                && a.active(&start, &end)
+                && a.key() == key
+                && c.date == cutoff(a, &end)
+        })
     })
 }
 
@@ -78,9 +96,12 @@ pub fn summarize(t: &Task, checks: &mut Vec<Check>) -> Summary {
         ..Default::default()
     };
     let mut index = HashMap::new();
+    let mut entries = Vec::new();
     for (i, c) in checks.iter().enumerate() {
-        let key = Account::from_check(c, String::new()).key();
-        index.insert((key, c.date.clone()), i);
+        for (slot, member) in members(c).enumerate() {
+            index.insert((member.key(), c.date.clone()), entries.len());
+            entries.push((i, slot, member));
+        }
     }
     let mut assigned = HashSet::new();
     let rows = t.rows.iter().map(|r| (&r.id, r)).collect::<HashMap<_, _>>();
@@ -115,8 +136,9 @@ pub fn summarize(t: &Task, checks: &mut Vec<Check>) -> Summary {
         } else {
             s.total += 1
         }
-        if let Some(&i) = index.get(&(a.key(), position.cutoff.clone())) {
-            assigned.insert(i);
+        if let Some(&entry) = index.get(&(a.key(), position.cutoff.clone())) {
+            assigned.insert(entry);
+            let (i, slot, _) = entries[entry];
             let c = &checks[i];
             let receipt = |ids: &[String], bank: bool| -> &str {
                 match ids {
@@ -148,8 +170,22 @@ pub fn summarize(t: &Task, checks: &mut Vec<Check>) -> Summary {
                     _ => "待核实",
                 }
             };
-            position.bank = receipt(&c.banks, true).into();
-            position.form = receipt(&c.forms, false).into();
+            let combined = !c.combined_accounts.is_empty();
+            let bank_ids = if combined {
+                c.banks
+                    .get(slot)
+                    .map(std::slice::from_ref)
+                    .unwrap_or_default()
+            } else {
+                c.banks.as_slice()
+            };
+            position.bank = receipt(bank_ids, true).into();
+            let form = receipt(&c.forms, false);
+            position.form = if combined && !c.forms.is_empty() {
+                format!("合并表 · {form}")
+            } else {
+                form.into()
+            };
             position.journal = c.journal_source.clone();
             position.status = c.status.clone();
             if !waived && position.bank == "已核实" {
@@ -170,10 +206,9 @@ pub fn summarize(t: &Task, checks: &mut Vec<Check>) -> Summary {
         }
         s.positions.push(position)
     }
-    for (i, c) in checks.iter().enumerate() {
+    for (i, (_, _, member)) in entries.into_iter().enumerate() {
         if !assigned.contains(&i) {
-            s.outside_accounts
-                .push(Account::from_check(c, c.date.clone()))
+            s.outside_accounts.push(member)
         }
     }
     s.outside = s.outside_accounts.len();

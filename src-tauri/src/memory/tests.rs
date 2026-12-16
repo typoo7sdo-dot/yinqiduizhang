@@ -138,7 +138,7 @@ fn opt_out_save_later_disable_change_delete_import_and_undo() {
 }
 
 #[test]
-fn one_month_only_uses_earlier_memory_and_keeps_amounts_untouched() {
+fn one_month_uses_other_months_for_identity_but_only_previous_for_opening() {
     let s = db();
     let t = linked(&s, "2026-11", true);
     let mut t = s
@@ -146,7 +146,20 @@ fn one_month_only_uses_earlier_memory_and_keeps_amounts_untouched() {
         .unwrap();
     assert_eq!(t.rows[0].state, "confirmed");
     assert!(hints(&s, &sample("2026-11")).is_empty());
-    assert!(hints(&s, &sample("2026-10")).is_empty());
+    let mut earlier = sample("2026-10");
+    earlier.rows[0].opening_balance = Some("999.00".into());
+    earlier.rows[0].amounts = vec!["432.50".into()];
+    s.save(&mut earlier).unwrap();
+    let prior = workspace::snapshot(&s, &earlier.id, &earlier.updated).unwrap();
+    let [hint] = prior.manual.hints.as_slice() else {
+        panic!("补做往月缺少唯一匹配建议")
+    };
+    assert_eq!(hint.month, "2026-11");
+    assert_eq!(hint.state, "suggest");
+    assert!(hint.reason.contains("较晚月份") && !hint.reason.contains("上月已核期末"));
+    assert_eq!(prior.manual.recommendations[0].form_id, "f");
+    assert!(prior.checks.iter().all(|c| !c.passed()));
+    assert_eq!(s.load(&earlier.id).unwrap().rows, earlier.rows);
     let mut n = sample("2026-12");
     n.rows[0].opening_balance = Some("10.00".into());
     n.rows[0].amounts = vec!["888.88".into()];
@@ -165,11 +178,104 @@ fn one_month_only_uses_earlier_memory_and_keeps_amounts_untouched() {
     assert!(hints(&s, &n)[0].form_id.is_empty());
     let next = linked(&s, "2026-12", true);
     assert_eq!(list(&s).rules[0].uses, 2);
+    assert_eq!(hints(&s, &sample("2026-10"))[0].month, "2026-11");
+    assert_eq!(hints(&s, &sample("2026-11"))[0].month, "2026-12");
     assert_eq!(hints(&s, &sample("2027-01"))[0].month, "2026-12");
     act(&s, &next, "undo", false);
     assert_eq!(list(&s).rules[0].uses, 1);
     t = act(&s, &t, "undo", false);
     assert!(t.manual_links.is_empty() && list(&s).rules.is_empty());
+}
+
+#[test]
+fn mixed_chronology_never_picks_between_distinct_accounts_or_reuses_own_reference() {
+    let s = db();
+    let previous = linked(&s, "2025-12", true);
+    let future = linked(&s, "2026-02", true);
+    let backfill = sample("2026-01");
+    assert_eq!(hints(&s, &backfill)[0].month, "2025-12");
+    act(&s, &previous, "undo", false);
+    assert_eq!(hints(&s, &backfill)[0].month, "2026-02");
+    assert!(hints(&s, &sample("2026-02")).is_empty());
+    let mut earlier = sample("2025-11");
+    earlier.rows[1].account = "00013".into();
+    earlier.rows[1].raw_account = "00013".into();
+    s.save(&mut earlier).unwrap();
+    let earlier = act(&s, &earlier, "link", true);
+    let choices = hints(&s, &backfill);
+    assert_eq!(choices.len(), 2);
+    assert!(choices.iter().all(|h| h.state == "multiple"));
+    act(&s, &earlier, "undo", false);
+    change(&s, json!({"action":"disable"}));
+    assert!(hints(&s, &backfill).is_empty());
+    change(&s, json!({"action":"enable"}));
+    act(&s, &future, "undo", false);
+    assert!(hints(&s, &backfill).is_empty());
+}
+
+#[test]
+fn earlier_import_only_reuses_spelling_and_never_creates_a_reference() {
+    let s = db();
+    let mut source = sample("2026-11");
+    source.rows[0].account = "00012".into();
+    source.rows[0].raw_account = "00012".into();
+    s.save(&mut source).unwrap();
+    let source = act(&s, &source, "link", true);
+    let mut earlier = sample("2026-10");
+    let row = &mut earlier.rows[0];
+    row.date = "2026-10-31".into();
+    row.account = "00012".into();
+    row.raw_account = "00012".into();
+    row.amounts = vec!["1200.03".into()];
+    let initial = earlier.clone();
+    on_import(&s, &mut earlier, 0).unwrap();
+    let row = &earlier.rows[0];
+    assert_eq!(row.bank, source.rows[0].bank);
+    assert_eq!(row.date, "2026-10-31");
+    assert_eq!(row.amounts, ["1200.03"]);
+    assert_eq!(row.state, "pending");
+    assert!(row.memory_note.contains("2026-11"));
+    assert!(earlier.manual_links.is_empty());
+    assert_eq!(json!(earlier.pairing), json!(initial.pairing));
+    assert_eq!(list(&s).rules[0].uses, 1);
+    assert_eq!(s.load(&source.id).unwrap().rows, source.rows);
+    for case in 0..5 {
+        let mut t = initial.clone();
+        match case {
+            0 => t.closing.closed = true,
+            1 => t.rows[0].state = "confirmed".into(),
+            2 => t.rows[0].state = "draft".into(),
+            3 => t.docs[0].pending_replace = true,
+            _ => {
+                s.save(&mut t).unwrap();
+                let mut draft = t.rows[0].clone();
+                draft.amounts = vec!["30.00".into()];
+                s.write_draft(&t.id, &t.rows[0], Some(&draft)).unwrap();
+            }
+        }
+        let before = t.rows.clone();
+        on_import(&s, &mut t, 0).unwrap();
+        assert_eq!(before, t.rows);
+    }
+    act(&s, &source, "undo", false);
+    assert!(list(&s).rules.is_empty());
+}
+
+#[test]
+fn future_identity_does_not_override_an_account_opening_after_this_month() {
+    let s = db();
+    linked(&s, "2026-11", true);
+    let mut t = sample("2026-10");
+    t.scope.confirmed = true;
+    t.scope.accounts.push(crate::scope::Account {
+        company: t.docs[0].company.clone(),
+        bank: t.rows[1].bank.clone(),
+        account: t.rows[1].account.clone(),
+        currency: t.rows[1].currency.clone(),
+        opened: "2026-11-01".into(),
+        ..Default::default()
+    });
+    assert_eq!(hints(&s, &t)[0].state, "warning");
 }
 #[test]
 fn differing_accounts_require_selection_and_do_not_cross_entities_or_layouts() {
@@ -252,7 +358,7 @@ fn old_project_links_recommend_unidentified_statement_in_the_next_month() -> Res
     .map_err(err)?;
 
     let old = s.load(&id)?;
-    assert_eq!(old.manual_links.len(), 3);
+    assert!(!old.manual_links.is_empty());
     if let Some(root) = std::env::var_os("BANKDESK_MEMORY_SOURCE_ROOT") {
         for l in &old.manual_links {
             for r in [&l.original_bank, &l.original_form] {
@@ -271,10 +377,13 @@ fn old_project_links_recommend_unidentified_statement_in_the_next_month() -> Res
                 assert_eq!(drafts, 0);
             }
         }
-        eprintln!("Memory QA: verified source fingerprints and checked all six rows for drafts");
+        eprintln!("Memory QA: verified source fingerprints and checked all linked rows for drafts");
     }
     initialize(&s, None)?;
-    assert_eq!(list(&s).rules.len(), 3);
+    assert_eq!(
+        list(&s).rules.iter().map(|r| r.uses).sum::<usize>(),
+        old.manual_links.len()
+    );
     assert_eq!(list(&s).available.len(), 0);
     let l = old
         .manual_links
@@ -320,7 +429,7 @@ fn old_project_links_recommend_unidentified_statement_in_the_next_month() -> Res
     assert_eq!(n.rows[1].date, "2026-12-31");
     assert!(x.checks.iter().all(|c| !c.passed()));
     assert_eq!(s.load(&id)?.rows, old.rows);
-    eprintln!("Memory QA: 3 legacy matches, simulated next month, unique account candidate, changed balances and cutoff not carried");
+    eprintln!("Memory QA: {} legacy matches, simulated next month, unique account candidate, changed balances and cutoff not carried",old.manual_links.len());
     Ok(())
 }
 

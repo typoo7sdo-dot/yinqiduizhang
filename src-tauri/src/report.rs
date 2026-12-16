@@ -275,10 +275,19 @@ fn render(
         .set_font_color(0xA52624);
     let mut row = 2;
     for r in rows.iter().filter(|r| !issues_only || !r.passed()) {
+        let accounts = if r.combined_accounts.is_empty() {
+            r.account.clone()
+        } else {
+            r.combined_accounts.join(" + ")
+        };
         let bg = &stripes[row as usize % 2];
         let wrap = bg.clone().set_text_wrap();
         let center = bg.clone().set_align(FormatAlign::Center);
-        let account = bg.clone().set_num_format("@").set_align(FormatAlign::Left);
+        let account = bg
+            .clone()
+            .set_num_format("@")
+            .set_align(FormatAlign::Left)
+            .set_text_wrap();
         let status = if r.passed() {
             &ok
         } else if r.status == WRONG {
@@ -289,7 +298,7 @@ fn render(
         sheet
             .write_string_with_format(row, 0, &r.company, &wrap)?
             .write_string_with_format(row, 1, &r.bank, &wrap)?
-            .write_string_with_format(row, 2, &r.account, &account)?
+            .write_string_with_format(row, 2, &accounts, &account)?
             .write_string_with_format(row, 3, &r.currency, &center)?
             .write_string_with_format(row, 5, &r.status, status)?
             .write_string_with_format(row, ACTION_COL, r.next_action.label(), &wrap)?;
@@ -310,7 +319,7 @@ fn render(
             write_amount(sheet, row, values + i as u16, value, fmt)?;
         }
         // Estimate wrapped line count using wide CJK characters as two units.
-        let mut height = 1;
+        let mut height = r.combined_accounts.len().max(1);
         let detail = r
             .verified
             .then_some("调节项目已人工确认")

@@ -10,7 +10,7 @@ use crate::{
 use chrono::{Local, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -20,6 +20,10 @@ pub struct Tracking {
     // None identifies legacy tasks where local edits cannot be distinguished
     // from inherited items. Some(empty) is an explicitly empty carry.
     pub baseline: Option<BTreeMap<String, String>>,
+    // Item ID and this month's allocation key. Keep the review request in
+    // the affected month, even if next month's ledger has already been seeded.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub pending: BTreeSet<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -49,6 +53,17 @@ pub struct Item {
     pub links: Vec<Link>,
     pub payments: Vec<Payment>,
     pub voided: String,
+    // Do not change fingerprints of earlier untouched carryovers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviews: Vec<SourceReview>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourceReview {
+    pub previous: Source,
+    pub replacement: Option<Source>,
+    pub evidence: String,
+    pub at: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -70,6 +85,30 @@ impl Item {
     fn open(&self) -> bool {
         self.voided.is_empty() && amount(&self.left) != Some(Decimal::ZERO)
     }
+
+    fn independent(&self, key: &str) -> bool {
+        self.reviews
+            .iter()
+            .any(|r| r.previous.key == key && r.replacement.is_none())
+    }
+
+    fn allocations(&self) -> impl Iterator<Item = (&Source, &String)> {
+        std::iter::once((&self.source, &self.amount))
+            .chain(self.links.iter().map(|l| (&l.source, &l.amount)))
+            .filter(|(s, _)| !self.independent(&s.key))
+    }
+}
+
+pub(crate) fn affected(t: &Task, forms: &HashSet<String>) -> BTreeSet<(String, String)> {
+    let mut pending = BTreeSet::new();
+    for item in t.tracking.items.iter().filter(|i| i.voided.is_empty()) {
+        for (s, _) in item.allocations() {
+            if s.month == t.month && forms.contains(&s.form) {
+                pending.insert((item.id.clone(), s.key.clone()));
+            }
+        }
+    }
+    pending
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -82,7 +121,17 @@ pub struct Summary {
     pub repeated: Vec<String>,
     pub absent: Vec<String>,
     pub changed: Vec<String>,
+    pub changes: Vec<SourceChange>,
     pub suggestions: Vec<Suggestion>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SourceChange {
+    pub id: String,
+    pub source: Source,
+    pub amount: String,
+    pub choices: Vec<Source>,
+    pub waiting: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -90,6 +139,7 @@ pub struct Suggestion {
     pub source: Source,
     pub remaining: String,
     pub candidates: Vec<String>,
+    pub held: bool,
 }
 
 pub fn seed(store: &Store, t: &mut Task) -> Res<()> {
@@ -250,7 +300,49 @@ pub fn summarize(t: &Task, checks: &[Check]) -> Summary {
     let mut out = Summary::default();
     let today = Local::now().date_naive().to_string();
     let sources = proposals(t, checks);
-    for item in t.tracking.items.iter().filter(|i| i.open()) {
+    // While a replacement is merely proposed, the old evidence is suspended,
+    // not discarded. Do not offer to detach a valid allocation prematurely.
+    let suspended: HashSet<_> = t
+        .rows
+        .iter()
+        .filter(|r| t.docs[r.source].selected && t.docs[r.source].pending_replace)
+        .map(|r| &r.id)
+        .collect();
+    let waiting: HashSet<_> = checks
+        .iter()
+        .filter(|c| {
+            c.forms
+                .iter()
+                .chain(&c.banks)
+                .any(|id| suspended.contains(id))
+        })
+        .flat_map(|c| &c.forms)
+        .collect();
+    for item in t.tracking.items.iter().filter(|i| i.voided.is_empty()) {
+        // Include paid entries and allocations against prior-month items.
+        // Neither a payment nor a new statement proves the old source valid.
+        let start = out.changes.len();
+        for (s, amount) in item.allocations().filter(|(s, _)| s.month == t.month) {
+            if t.tracking
+                .pending
+                .contains(&(item.id.clone(), s.key.clone()))
+                || !sources.iter().any(|active| active.key == s.key)
+            {
+                out.changes.push(SourceChange {
+                    id: item.id.clone(),
+                    source: s.clone(),
+                    amount: amount.clone(),
+                    choices: vec![],
+                    waiting: waiting.contains(&s.form),
+                });
+            }
+        }
+        if out.changes.len() != start {
+            out.changed.push(item.id.clone());
+        }
+        if !item.open() {
+            continue;
+        }
         out.open += 1;
         if item.owner.trim().is_empty() || date(&item.plan).is_err() {
             out.unassigned += 1
@@ -264,8 +356,6 @@ pub fn summarize(t: &Task, checks: &[Check]) -> Summary {
             } else {
                 out.absent.push(item.id.clone())
             }
-        } else if !sources.iter().any(|s| s.key == item.source.key) {
-            out.changed.push(item.id.clone())
         }
     }
     out.overdue = out.late.len();
@@ -273,35 +363,66 @@ pub fn summarize(t: &Task, checks: &[Check]) -> Summary {
         let mut remaining = amount(&source.total).unwrap();
         let mut candidates = vec![];
         for item in t.tracking.items.iter().filter(|i| i.voided.is_empty()) {
-            let allocated = if item.source.key == source.key {
-                Some(&item.amount)
-            } else {
-                item.links
-                    .iter()
-                    .find(|a| a.source.key == source.key)
-                    .map(|a| &a.amount)
-            };
+            let allocated = item
+                .allocations()
+                .find(|(s, _)| {
+                    s.key == source.key
+                        && !t
+                            .tracking
+                            .pending
+                            .contains(&(item.id.clone(), s.key.clone()))
+                })
+                .map(|(_, v)| v);
             if let Some(val) = allocated {
                 if let Some(next) = amount(val).and_then(|a| subtract(remaining, a).ok()) {
                     remaining = next
                 }
             } else if item.source.month != t.month
                 && item.open()
+                && !item.independent(&source.key)
+                && !out.changed.contains(&item.id)
                 && direction_matches(&item.source, &source)
             {
                 candidates.push(item.id.clone());
             }
         }
         if !remaining.is_zero() {
+            // Do not count or offer the same new subtotal twice. Resolve the
+            // previous allocation before registering a similar new suggestion.
+            let mut held = false;
+            for change in out
+                .changes
+                .iter_mut()
+                .filter(|c| direction_matches(&c.source, &source))
+            {
+                held = true;
+                let already_linked =
+                    t.tracking
+                        .items
+                        .iter()
+                        .filter(|i| i.id == change.id)
+                        .any(|i| {
+                            i.independent(&source.key)
+                                || (change.source.key != source.key
+                                    && i.allocations().any(|(s, _)| s.key == source.key))
+                        });
+                if !already_linked
+                    && amount(&change.amount).is_some_and(|v| subtract(remaining, v).is_ok())
+                {
+                    change.choices.push(source.clone());
+                }
+            }
             out.suggestions.push(Suggestion {
                 source,
                 remaining: remaining.normalize().to_string(),
                 candidates,
+                held,
             });
         }
     }
-    out.open += out.suggestions.len();
-    out.unassigned += out.suggestions.len();
+    let available = out.suggestions.iter().filter(|s| !s.held).count();
+    out.open += available;
+    out.unassigned += available;
     out
 }
 
@@ -325,6 +446,7 @@ struct Input {
     amount: String,
     date: String,
     evidence: String,
+    replacement: String,
 }
 
 pub fn apply(_store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()> {
@@ -337,14 +459,76 @@ pub fn apply(_store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()
         }
         date(&p.plan)?;
     }
-    if matches!(p.action.as_str(), "link" | "clear" | "void") && evidence.is_empty() {
+    if matches!(
+        p.action.as_str(),
+        "link" | "clear" | "void" | "verify_source"
+    ) && evidence.is_empty()
+    {
         return Err("请填写凭证号、银行入账原文或核实说明".into());
+    }
+    if p.action == "verify_source" {
+        if t.closing.closed {
+            return Err("本月已月结，请先确认重开本月".into());
+        }
+        let change = summarize(t, &matching::reconcile(t))
+            .changes
+            .into_iter()
+            .find(|c| c.id == p.id && c.source.key == p.key)
+            .ok_or("待核实来源已变化，请刷新")?;
+        if change.waiting {
+            return Err("原件待换新，请先在文件清单替换或确认继续使用旧版".into());
+        }
+        let replacement = if p.replacement == "independent" {
+            None
+        } else {
+            Some(
+                change
+                    .choices
+                    .into_iter()
+                    .find(|s| s.key == p.replacement)
+                    .ok_or("请选择同一账户、币种和方向且可用金额足够的小计，或明确独立保留")?,
+            )
+        };
+        let item = t
+            .tracking
+            .items
+            .iter_mut()
+            .find(|i| i.id == p.id)
+            .ok_or("未找到原事项")?;
+        let target = if item.source.key == p.key {
+            &mut item.source
+        } else {
+            &mut item
+                .links
+                .iter_mut()
+                .find(|l| l.source.key == p.key)
+                .ok_or("原关联已变化")?
+                .source
+        };
+        if let Some(s) = &replacement {
+            *target = s.clone();
+        }
+        item.reviews.push(SourceReview {
+            previous: change.source,
+            replacement,
+            evidence,
+            at: crate::storage::now(),
+        });
+        t.tracking.pending.remove(&(p.id, p.key));
+        return Ok(());
+    }
+    if p.action == "clear"
+        && summarize(t, &matching::reconcile(t))
+            .changed
+            .contains(&p.id)
+    {
+        return Err("未达来源已变化，请重新核实后再核销".into());
     }
     if matches!(p.action.as_str(), "register" | "link") {
         let s = summarize(t, &matching::reconcile(t))
             .suggestions
             .into_iter()
-            .find(|s| s.source.key == p.key)
+            .find(|s| !s.held && s.source.key == p.key)
             .ok_or("调节项目已变更或已登记完毕")?;
         let n = amount(&p.amount).ok_or("请核对本次登记金额")?;
         let rest = subtract(amount(&s.remaining).ok_or("待登记金额无效")?, n)?;
@@ -399,6 +583,7 @@ pub fn apply(_store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()
             links: vec![],
             payments: vec![],
             voided: String::new(),
+            reviews: vec![],
         });
         return Ok(());
     }
@@ -416,7 +601,10 @@ pub fn apply(_store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()
             i.owner = owner;
             i.plan = p.plan;
         }
-        "void" if i.source.month == t.month && i.payments.is_empty() => i.voided = evidence,
+        "void" if i.source.month == t.month && i.payments.is_empty() => {
+            t.tracking.pending.retain(|(id, _)| id != &p.id);
+            i.voided = evidence;
+        }
         "clear" => {
             let when = date(&p.date)?;
             let cutoff = date(&crate::month_end(&i.source.month)?)?;

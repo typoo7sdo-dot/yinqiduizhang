@@ -178,6 +178,26 @@ fn local_sample_round_trip() -> Result<(), String> {
     );
     assert_eq!(snapshot.pairs.len(), 5);
     let checks = snapshot.checks;
+    let intraday: Vec<_> = checks.iter().filter(|c| c.intraday.is_some()).collect();
+    assert_eq!(intraday.len(), 3, "Ecobank 同页三个账户必须各归入一组");
+    let mut refs = vec![];
+    for c in intraday {
+        let entry = c.intraday.as_ref().unwrap();
+        assert!(entry.agrees && c.statement.is_empty() && !c.passed());
+        let row = |id: &str| restored.rows.iter().find(|r| r.id == id).unwrap();
+        assert_eq!((c.banks.len(), c.forms.len()), (1, 1));
+        let (b, f) = (row(&c.banks[0]), row(&c.forms[0]));
+        assert!(b.account == f.account && b.raw_account == f.raw_account && b.page == 1);
+        refs.push((b.id.clone(), f.page, f.currency.clone()));
+    }
+    refs.sort();
+    assert_eq!(
+        refs.iter()
+            .map(|(_, p, cur)| (*p, cur.as_str()))
+            .collect::<Vec<_>>(),
+        [(3, "USD"), (1, "GHS"), (2, "USD")]
+    );
+    println!("Ecobank QA: 3 distinct accounts on one page matched to pages 3/1/2. Available amounts agree, pending verification.");
     assert_eq!(
         checks
             .iter()
@@ -376,6 +396,53 @@ fn local_sample_round_trip() -> Result<(), String> {
     let edited = store.review(&task.id, &task.updated, edit.clone(), "confirm", false)?;
     assert!(edited.rows.iter().any(|r| r.id == edit.id && r.ready()));
     verify_export(&edited)?;
+    let ids: Vec<_> = refs.iter().map(|r| r.0.clone()).collect();
+    // A failed batch may not partly approve other rows, clear a draft,
+    // or create reversible links for anything in the request.
+    let confirm =
+        |ids: &[String]| crate::workspace::confirm_intraday(&p, &edited.id, &edited.updated, ids);
+    assert!(confirm(&[ids[0].clone(), ids[0].clone()]).is_err());
+    assert!(confirm(&[ids[0].clone(), "missing".into()]).is_err());
+    let peer = checks.iter().find(|c| c.banks.contains(&ids[2])).unwrap();
+    let draft = edited
+        .rows
+        .iter()
+        .find(|r| peer.forms.contains(&r.id))
+        .unwrap();
+    store.write_draft(&edited.id, draft, Some(draft))?;
+    assert!(confirm(&ids).is_err());
+    assert!(store.read_draft(&edited.id, &draft.id)?.is_some());
+    store.clear_draft(&edited.id, &draft.id)?;
+    assert_eq!(
+        store.load_current(&edited.id, &edited.updated)?.rows,
+        edited.rows
+    );
+    let accepted = crate::workspace::confirm_intraday(&p, &edited.id, &edited.updated, &ids)?;
+    assert!(confirm(&ids).is_err());
+    let accepted_state = crate::workspace::snapshot(&store, &accepted.id, &accepted.updated)?;
+    assert_eq!(
+        accepted_state
+            .checks
+            .iter()
+            .filter(|c| c.passed() && c.banks.iter().any(|k| ids.contains(k)))
+            .count(),
+        3
+    );
+    assert_eq!(accepted_state.export.bank, snapshot.export.bank + 3);
+    assert!(accepted
+        .rows
+        .iter()
+        .zip(&edited.rows)
+        .all(|(a, b)| ids.contains(&a.id) || a == b));
+    verify_export(&accepted)?;
+    let mut reverted = accepted;
+    for pair in intraday_links(&reverted, &ids) {
+        reverted = crate::monthly::apply(&store, &reverted.id, &reverted.updated, "manual", pair)?;
+    }
+    assert_eq!(reverted.rows, edited.rows);
+    eprintln!(
+        "Ecobank QA: 3 balances reconciled, export verified, undo restored every original row"
+    );
     for doc in &originals {
         // Re-read and verify source hashes after the entire workflow.
         engine::bytes(doc)?;
@@ -388,6 +455,236 @@ fn local_sample_round_trip() -> Result<(), String> {
         task.rows.iter().filter(|r| r.ready()).count(),
         task.rows.iter().filter(|r| !r.conflict.is_empty()).count()
     );
+    Ok(())
+}
+
+fn intraday_links(task: &Task, ids: &[String]) -> Vec<serde_json::Value> {
+    task.manual_links
+        .iter()
+        .filter(|l| ids.contains(&l.bank_id))
+        .map(|l| serde_json::json!({"action":"undo","bank_id":l.bank_id,"form_id":l.form_id}))
+        .collect()
+}
+
+/// Read two periods into a disposable project. Only the isolated copy gets
+/// cache upgrades, manual decisions, withdrawals and exports.
+#[test]
+#[ignore = "Requires the pre-upgrade October/November Ghana test project"]
+fn october_combined_round_trip() -> Result<(), String> {
+    use crate::{combined, matching, monthly, storage, workspace};
+    use rusqlite::OpenFlags;
+    let Some(root) = std::env::var_os("BANKDESK_OCT_ROOT") else {
+        return Ok(());
+    };
+    let root = PathBuf::from(root);
+    let uri = std::env::var("BANKDESK_OCT_URI").map_err(engine::err)?;
+    assert!(uri.starts_with("file:") && uri.ends_with("?mode=ro&immutable=1"));
+    let src = storage::Store(
+        rusqlite::Connection::open_with_flags(
+            uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(engine::err)?,
+    );
+    let temp = Scratch::create()?;
+    let p = project::create(&temp.0, "隔离验证")?;
+    let s = p.db()?;
+    let mut oct = src.load("2026-10")?;
+    let mut nov = src.load("2026-11")?;
+    let old = oct.clone();
+    let november = nov.clone();
+    for t in [&mut oct, &mut nov] {
+        intake::month(&p, &t.month)?;
+        for doc in t
+            .docs
+            .iter()
+            .filter(|d| d.selected && d.company.contains("加纳"))
+        {
+            let source = project::resolve(&root, &doc.path)?;
+            let dest = project::resolve(&p.root, &doc.path)?;
+            fs::create_dir_all(dest.parent().unwrap()).map_err(engine::err)?;
+            fs::copy(&source, &dest).map_err(engine::err)?;
+            engine::bytes(&projects::source(&p, doc)?)?;
+            if let Some(pg) = src.cached_pages(doc)? {
+                s.0.execute(
+                    "INSERT OR REPLACE INTO cache VALUES(?,?)",
+                    rusqlite::params![
+                        format!("0.9.1-{}-{}", doc.kind, doc.hash),
+                        storage::encode(pg)?
+                    ],
+                )
+                .map_err(engine::err)?;
+            }
+        }
+        s.save(t)?;
+    }
+    let cfg: String = src
+        .0
+        .query_row("SELECT data FROM config WHERE id=2", [], |r| r.get(0))
+        .map_err(engine::err)?;
+    s.0.execute("INSERT OR REPLACE INTO config VALUES(2,?)", [&cfg])
+        .map_err(engine::err)?;
+    let candidate = oct
+        .rows
+        .iter()
+        .find(|r| r.state == "pending" && r.bank == "ECOBANK" && r.currency == "USD")
+        .unwrap()
+        .clone();
+    s.write_draft(&oct.id, &candidate, Some(&candidate))?;
+    combined::upgrade(&p, &mut oct)?;
+    assert!(s.read_draft(&oct.id, &candidate.id)?.is_some());
+    assert!(oct
+        .rows
+        .iter()
+        .find(|r| r.id == candidate.id)
+        .unwrap()
+        .date
+        .is_empty());
+    s.clear_draft(&oct.id, &candidate.id)?;
+    combined::upgrade(&p, &mut oct)?;
+    let updated = oct.updated.clone();
+    combined::upgrade(&p, &mut oct)?;
+    assert_eq!(updated, oct.updated);
+    let branch: Vec<_> = oct
+        .rows
+        .iter()
+        .filter(|r| r.bank == "ECOBANK" && oct.docs[r.source].kind == "bank")
+        .collect();
+    assert_eq!(branch.len(), 3);
+    assert_eq!(
+        branch
+            .iter()
+            .filter(|r| r.ready() && r.date == "2026-10-31")
+            .count(),
+        2
+    );
+    let b = branch
+        .iter()
+        .find(|r| r.layout == crate::bank::ECOBANK_OPENING)
+        .unwrap();
+    assert!(b.amounts == [""] && !b.ready() && b.candidates.len() == 1);
+    let view = workspace::snapshot(&s, &oct.id, &updated)?;
+    let choices = &view.combined.groups;
+    assert_eq!(choices.len(), 1);
+    let g = &choices[0];
+    assert!(
+        !g.confirmed
+            && g.warning.is_empty()
+            && g.bank_ids.contains(&b.id)
+            && g.bank_ids.contains(&candidate.id),
+        "expected two uniquely mapped USD sources"
+    );
+    assert_eq!(g.bank_ids.len(), 2);
+    let note = oct.rows.iter().find(|r| r.id == g.form_id).unwrap();
+    assert!(note.allocation.is_some());
+    assert_eq!(
+        old.rows
+            .iter()
+            .zip(&oct.rows)
+            .filter(|(x, y)| x != y)
+            .count(),
+        4
+    );
+    assert!(view
+        .checks
+        .iter()
+        .any(|c| c.forms.contains(&note.id) && !c.passed()));
+    let mut action = serde_json::json!({"action":"link","form_id":g.form_id,"bank_ids":g.bank_ids,"note":g.note,"verified":true});
+    assert!(monthly::apply(&s, &oct.id, &updated, "combined", action.clone()).is_err());
+    action["opening_verified"] = true.into();
+    combined::verify_sources(&p, &oct, &action)?;
+    let combined = monthly::apply(&s, &oct.id, &updated, "combined", action)?;
+    let completed = workspace::snapshot(&s, &oct.id, &combined.updated)?;
+    let result = completed
+        .checks
+        .iter()
+        .find(|c| c.forms.contains(&note.id))
+        .unwrap();
+    assert!(
+        result.passed()
+            && result.banks.len() == 2
+            && result.forms.len() == 1
+            && result.initial_diff == "0"
+    );
+    assert_eq!(
+        matching::amount(&result.statement),
+        matching::amount(&note.amounts[1])
+    );
+    assert_eq!(result.combined_accounts.len(), 2);
+    let mut report =
+        Xlsx::new(Cursor::new(crate::report::workbook(&completed.checks)?)).map_err(engine::err)?;
+    let range = report.worksheet_range("对账结果").map_err(engine::err)?;
+    assert_eq!(
+        range
+            .rows()
+            .filter(|row| result
+                .combined_accounts
+                .iter()
+                .all(|account| row[2].to_string().contains(account)))
+            .count(),
+        1
+    );
+    verify_export(&combined)?;
+    let unchanged = s.load(&nov.id)?;
+    assert_eq!(unchanged.rows, november.rows);
+    assert_eq!(
+        storage::encode(&unchanged.manual_links)?,
+        storage::encode(&november.manual_links)?
+    );
+    assert_eq!(
+        cfg,
+        s.0.query_row("SELECT data FROM config WHERE id=2", [], |r| r
+            .get::<_, String>(0))
+            .map_err(engine::err)?
+    );
+    let cleared = monthly::apply(
+        &s,
+        &oct.id,
+        &combined.updated,
+        "combined",
+        serde_json::json!({"action":"undo","form_id":note.id}),
+    )?;
+    assert_eq!(cleared.rows, oct.rows);
+    // Run the importer again from original page text, with the later month's
+    // identity rules present. Exercise both bank-first and form-first intake.
+    for reverse in [false, true] {
+        let mut fresh = Task {
+            month: oct.month.clone(),
+            id: "fresh-copy".into(),
+            ..Default::default()
+        };
+        let mut docs: Vec<_> = oct
+            .docs
+            .iter()
+            .filter(|d| d.selected && d.company.contains("加纳"))
+            .cloned()
+            .collect();
+        docs.sort_by_key(|d| (d.kind == "form") != reverse);
+        for mut doc in docs {
+            let i = fresh.docs.len();
+            let pg = s.cached_pages(&doc)?.ok_or("缺少样本页文本")?;
+            fresh
+                .rows
+                .extend(engine::rows(&mut doc, i, &fresh.month, Ok(pg), &s.rules()?));
+            fresh.docs.push(doc);
+            s.fold_duplicates(&mut fresh, Some(i))?;
+            crate::memory::on_import(&s, &mut fresh, i)?;
+        }
+        fresh.conflicts();
+        let new_view = workspace::project(&fresh);
+        let proposal = new_view
+            .combined
+            .groups
+            .iter()
+            .find(|g| g.bank_ids.len() == 2 && g.warning.is_empty())
+            .expect("两种导入顺序均应生成双账户建议");
+        assert!(!proposal.confirmed);
+        assert!(proposal
+            .bank_ids
+            .iter()
+            .all(|id| !new_view.manual.banks.contains(id)));
+    }
+    eprintln!("October QA: upgraded 4 source records. 2 month ends, 1 opening candidate, 1 note. Two-account confirmation, report, balance export and reversal verified. November and identity memory unchanged.");
     Ok(())
 }
 

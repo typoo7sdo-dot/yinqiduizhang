@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App as AntApp, Button, ConfigProvider, Spin } from "antd";
 import zhCN from "antd/locale/zh_CN";
@@ -23,7 +23,19 @@ import {
   FolderOpen,
   SlidersHorizontal,
 } from "lucide-react";
-import { api, revision, Task, Doc, Row, View, done, candidates } from "./data";
+import {
+  api,
+  revision,
+  Task,
+  Doc,
+  Row,
+  View,
+  done,
+  candidates,
+  pendingFiles,
+  sourceStatus,
+  file,
+} from "./data";
 import { initialSearch, SearchState, outstanding } from "./workspace";
 import { useTask } from "./use-task";
 import { Overview } from "./overview";
@@ -100,6 +112,23 @@ function Desk({
   const queue = task ? candidates(task) : [];
   const active = task?.rows.find((r) => r.id === selection) ?? queue[0];
   const complete = task && done(task);
+  const alerts =
+    task?.docs.flatMap((d, index) => {
+      if (!d.selected) return [];
+      const issue = sourceStatus(task, index);
+      return issue ? [d.company + " · " + file(d) + " · " + issue.message] : [];
+    }) ?? [];
+  const waiting = task ? pendingFiles(task) : [];
+  const { refreshSources } = desk;
+  useEffect(() => {
+    if (view === "files") void refreshSources();
+  }, [view, task?.id, refreshSources]);
+  useEffect(() => {
+    if (busy || exporting || desk.preview || desk.choosing) return;
+    const focus = () => void refreshSources();
+    window.addEventListener("focus", focus);
+    return () => window.removeEventListener("focus", focus);
+  }, [busy, exporting, desk.preview, desk.choosing, refreshSources]);
   function guard(fn: () => void) {
     if (busy) return;
     if (editing) toast.warning("请先保存修改，或在当前页面撤销修改");
@@ -162,7 +191,7 @@ function Desk({
         kind === "month" ? { kind, month: task?.month } : { kind },
       ).catch(problem);
     });
-  const scan = () => guard(() => desk.previewImport("scan"));
+  const scan = () => guard(() => desk.previewImport("scan", () => go("files")));
   const append = () => guard(desk.append);
   const open = (row: Row) => {
     if (view !== "review") rememberOrigin(view);
@@ -178,26 +207,40 @@ function Desk({
     select(undefined);
     navigate(origin);
   };
+  function advance(t: Task, row: Row) {
+    const todo = candidates(t).filter((r) => r.id !== row.id);
+    const pos = t.rows.findIndex((r) => r.id === row.id);
+    const next =
+      todo.find((r) => row.conflict?.includes(r.id)) ??
+      todo.find((r) => t.rows.indexOf(r) > pos) ??
+      todo[0];
+    if (origin === "checks") {
+      // Account corrections may split or merge a group. Prefer the edited row.
+      change({
+        ...search,
+        focus: [row.id, ...search.focus.filter((id) => id !== row.id)],
+      });
+      back();
+    } else if (origin === "pairing" || origin === "scope") back();
+    else if (next) select(next.id);
+    else back();
+  }
+  async function confirmIntraday(bankIds: string[]) {
+    if (!task || !active || !bankIds.includes(active.id))
+      throw Error("当前记录已变化，请重新打开原件");
+    const t = await api<Task>("confirm_intraday", {
+      ...revision(task),
+      bankIds,
+    });
+    setTask(t);
+    advance(t, active);
+    toast.success(`已确认本页 ${bankIds.length} 户的期末余额并重新对账`);
+  }
   async function save(row: Row, action: string, remember = false) {
     const t = await desk.review(row, action, remember);
     if (action === "add") open(t.rows.at(-1)!);
     else if (action !== "draft") {
-      const todo = candidates(t).filter((r) => r.id !== row.id);
-      const pos = t.rows.findIndex((r) => r.id === row.id);
-      const next =
-        todo.find((r) => row.conflict?.includes(r.id)) ??
-        todo.find((r) => t.rows.indexOf(r) > pos) ??
-        todo[0];
-      if (origin === "checks") {
-        // Account corrections may split or merge a group. Prefer the edited row.
-        change({
-          ...search,
-          focus: [row.id, ...search.focus.filter((id) => id !== row.id)],
-        });
-        back();
-      } else if (origin === "pairing" || origin === "scope") back();
-      else if (next) select(next.id);
-      else back();
+      advance(t, row);
       const removed = t.rows.filter(
         (r) =>
           r.duplicate_of &&
@@ -281,8 +324,10 @@ function Desk({
         />
       );
     if (
-      !task.docs.length &&
-      (view === "files" || (view === "home" && !task.scope?.confirmed))
+      !task.docs.some((d) => d.selected) &&
+      view === "home" &&
+      !summary?.tracking.changed?.length &&
+      !task.scope?.confirmed
     ) {
       return (
         <EmptyMonth
@@ -291,6 +336,7 @@ function Desk({
           append={append}
           scan={scan}
           scope={() => go("scope")}
+          files={() => go("files")}
           folder={() => folder("month")}
         />
       );
@@ -299,6 +345,12 @@ function Desk({
       return (
         <FileList
           task={task}
+          run={run}
+          refreshSources={refreshSources}
+          changed={(next) => {
+            setTask(next);
+            navigate("files");
+          }}
           company={fileCompany}
           filterFiles={filterFiles}
           busy={!!busy}
@@ -318,6 +370,8 @@ function Desk({
           key={task.id + "-" + active.id}
           task={task}
           row={active}
+          checks={summary?.checks}
+          confirmIntraday={confirmIntraday}
           setEditing={setEditing}
           open={open}
           save={save}
@@ -395,6 +449,7 @@ function Desk({
           setEditing={setEditing}
           items={summary.checks}
           manual={summary.manual}
+          combined={summary.combined}
           search={search}
           change={change}
           task={task}
@@ -605,15 +660,38 @@ function Desk({
             )}
           </div>
         )}
-        {!!task?.source_issues?.length && (
+        {!!task?.retention_warnings?.length && (
           <div className="sourceIssue">
             <details>
               <summary>
-                {task.source_issues.length}{" "}
-                份原件无法验证，请在文件清单中重新关联
+                {task.retention_warnings.length}{" "}
+                份原件未能留存副本，请保留外部原件，检查磁盘空间和权限后重新打开本月
               </summary>
-              {task.source_issues.map((v, i) => (
+              {task.retention_warnings.map((warning, index) => (
+                <p key={index}>{warning}</p>
+              ))}
+            </details>
+          </div>
+        )}
+        {!!(alerts.length || waiting.length) && (
+          <div className="sourceIssue">
+            <details>
+              <summary>
+                {[
+                  alerts.length && alerts.length + " 份原件无法验证",
+                  waiting.length && waiting.length + " 份原件待换新",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                ，请在文件清单中处理
+              </summary>
+              {alerts.map((v, i) => (
                 <p key={i}>{v}</p>
+              ))}
+              {waiting.map((d) => (
+                <p key={d.path}>
+                  {d.company} · {file(d)} · 待换新
+                </p>
               ))}
             </details>
             <button disabled={!!busy} onClick={() => guard(() => go("files"))}>
@@ -663,6 +741,10 @@ function Desk({
         <ExportDialog
           task={task}
           snapshot={summary}
+          files={() => {
+            showExport(false);
+            go("files");
+          }}
           close={() => showExport(false)}
         />
       )}

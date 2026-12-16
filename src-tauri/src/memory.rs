@@ -67,12 +67,15 @@ impl Rule {
         self.uses = self.refs.len();
         self.month = self.refs.values().max().cloned().unwrap_or_default();
     }
-    fn before(&self, month: &str) -> Option<&str> {
-        self.refs
-            .values()
-            .map(String::as_str)
+    // Each ref is a separately confirmed link. Never treat this month's
+    // own confirmation or an automatic import as independent evidence.
+    fn evidence_month(&self, month: &str) -> Option<&str> {
+        let sources = self.refs.values().map(String::as_str);
+        sources
+            .clone()
             .filter(|m| *m < month)
             .max()
+            .or_else(|| sources.filter(|m| *m > month).min())
     }
 }
 

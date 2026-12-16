@@ -148,6 +148,10 @@ pub(super) async fn monthly_action(
             return projects::accept_register(&p, &id, &updated, &payload["accounts"]);
         }
         let s = p.db()?;
+        if area == "combined" && payload["action"] == "link" {
+            let t = s.load_current(&id, &updated)?;
+            combined::verify_sources(&p, &t, &payload)?;
+        }
         if area == "manual" && (payload["action"] == "link" || payload["action"] == "remember") {
             let t = s.load_current(&id, &updated)?;
             for field in ["bank_id", "form_id"] {

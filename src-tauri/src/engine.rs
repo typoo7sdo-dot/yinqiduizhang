@@ -101,7 +101,7 @@ pub fn discover(root: &Path) -> Res<Vec<Doc>> {
     }
     Ok(out)
 }
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Pages {
     pub texts: Vec<String>,
     pub sheets: Vec<String>,

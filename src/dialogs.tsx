@@ -16,6 +16,8 @@ import {
   api,
   message,
   candidates,
+  hasSourceIssues,
+  pendingFiles,
   file,
 } from "./data";
 import { Snapshot, outstanding } from "./workspace";
@@ -269,17 +271,38 @@ export function ExportDialog({
   task,
   snapshot,
   close,
+  files,
 }: {
   task: Task;
   snapshot: Snapshot;
   close: () => void;
+  files: () => void;
 }) {
   const { message: toast, modal } = App.useApp();
   const [saving, wait] = useState("");
   const [ack, accept] = useState(false);
   const { checks, export: info } = snapshot;
-  const todo = candidates(task).length;
+  const waiting = pendingFiles(task).length;
+  const todo = candidates(task).filter(
+    (r) => !task.docs[r.source].pending_replace,
+  ).length;
+  const partial = !!(todo || waiting);
   const eligible = info.bank + info.form;
+  if (hasSourceIssues(task))
+    return (
+      <Modal
+        title="导出前需核实原件"
+        open
+        centered
+        okText="前往文件清单"
+        onOk={files}
+        onCancel={close}
+      >
+        <p>
+          部分原件已变更、缺失或无法读取。请先在文件清单中核实，再导出本月数据。
+        </p>
+      </Modal>
+    );
   const save = async (report: boolean) => {
     if (saving) return;
     const cmd = report ? "export_checks" : "export_excel";
@@ -289,12 +312,18 @@ export function ExportDialog({
         cmd,
         report
           ? revision(task)
-          : { ...revision(task), partial: todo > 0 && ack },
+          : { ...revision(task), partial: partial && ack },
       );
       if (dest) {
         close();
         modal.success({
-          title: report ? "已导出对账结果和异常清单" : "已导出月末余额",
+          title: report
+            ? waiting
+              ? "已导出初核报告"
+              : "已导出对账结果和异常清单"
+            : partial
+              ? "已部分导出月末余额"
+              : "已导出月末余额",
           okText: "完成",
           width: 520,
           content: (
@@ -344,6 +373,15 @@ export function ExportDialog({
       <p className="dialogHint">
         按整月导出至「04_导出结果」，保留历史版本，不受筛选影响。
       </p>
+      {!!waiting && (
+        <div className="notice">
+          {waiting}{" "}
+          份原件待换新。初核报告将标注涉及旧版的账户，余额提取表将跳过待换新原件。
+          <button disabled={!!saving} onClick={files}>
+            前往文件清单
+          </button>
+        </div>
+      )}
       <div className="exportOption">
         <h2>
           <Scale size={19} />
@@ -362,7 +400,7 @@ export function ExportDialog({
           loading={saving === "export_checks"}
           onClick={() => save(true)}
         >
-          导出全部对账结果
+          {waiting ? "导出初核报告" : "导出全部对账结果"}
         </Button>
       </div>
       <div className="exportOption">
@@ -379,23 +417,30 @@ export function ExportDialog({
         {!eligible ? (
           <p className="warn">暂无通过复核的记录。</p>
         ) : (
-          todo > 0 && (
+          partial && (
             <label className="ack">
               <input
                 type="checkbox"
                 checked={ack}
                 onChange={(e) => accept(e.target.checked)}
               />
-              　跳过 {todo} 条未通过的记录，仅导出已通过的部分
+              　
+              {[
+                waiting && waiting + " 份待换新原件",
+                todo && todo + " 条未通过的记录",
+              ]
+                .filter(Boolean)
+                .join("及")}
+              将跳过，仅导出已通过的部分
             </label>
           )
         )}
         <Button
-          disabled={!eligible || !!saving || (!!todo && !ack)}
+          disabled={!eligible || !!saving || (partial && !ack)}
           loading={saving === "export_excel"}
           onClick={() => save(false)}
         >
-          {todo ? "仅导出已通过记录" : "导出月末余额"}
+          {partial ? "仅导出已通过记录" : "导出月末余额"}
         </Button>
       </div>
     </Modal>

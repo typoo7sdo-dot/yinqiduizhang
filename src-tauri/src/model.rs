@@ -18,6 +18,11 @@ pub struct Record {
     pub aliases: Vec<String>,
     pub evidence: Vec<String>,
     pub layout: String,
+    /// Publication day of an intraday report, never a statement cutoff.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub report_date: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allocation: Option<crate::combined::Allocation>,
     pub id: String,
     pub source: usize,
     pub state: String,
@@ -49,6 +54,10 @@ pub struct Record {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Doc {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pending_replace: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous: Option<usize>,
     pub path: String,
     pub company: String,
     pub kind: String,
@@ -76,6 +85,8 @@ pub struct Task {
     pub pairing: crate::pairing::Pairing,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub manual_links: Vec<crate::manual::Link>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<crate::combined::Link>,
     #[serde(default)]
     pub tracking: crate::tracking::Tracking,
     #[serde(default)]

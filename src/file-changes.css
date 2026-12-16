@@ -1,0 +1,156 @@
+.fileList .fileAlert td {
+  background: #fffaf0;
+}
+.fileList .fileAlert:hover td {
+  background: #fff6df;
+}
+.fileList .fileOps {
+  justify-content: flex-end;
+  gap: 4px;
+}
+.fileList .fileOps .ant-btn {
+  height: 28px;
+  box-shadow: none;
+}
+.fileList th:last-child {
+  text-align: right;
+  padding-right: 35px;
+}
+.fileList td:last-child {
+  width: 1%;
+}
+.fileList td:first-child,
+.fileList td:nth-child(4) {
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fileList td:first-child {
+  min-width: 108px;
+}
+.fileList td:nth-child(4) {
+  min-width: 174px;
+}
+.fileEmpty {
+  text-align: center;
+  border-top: 1px solid var(--line);
+  padding: 56px 12px;
+}
+.fileChange,
+.fileHistory {
+  max-height: calc(100vh - 182px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 2px 4px 2px 0;
+}
+.fileChange p,
+.fileHistory p,
+.versionScope p {
+  font-size: 13px;
+}
+.changeHeader {
+  display: grid;
+  gap: 7px;
+  padding: 12px 15px;
+  margin: 6px 0 12px;
+  background: #f3f7f4;
+  border-radius: 8px;
+}
+.changeHeader > div {
+  display: grid;
+  align-items: baseline;
+  gap: 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.changeHeader > div > span {
+  color: var(--green);
+  font-size: 13px;
+}
+.changeHeader small,
+.changeImpact,
+.versionMeta {
+  font-variant-numeric: tabular-nums;
+}
+.versionRows {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: auto;
+  max-height: min(34vh, 310px);
+  margin: 10px 0;
+}
+.versionRows :is(th, td) {
+  padding: 10px 11px;
+}
+.versionRows .amount {
+  text-align: right;
+}
+.changeImpact,
+.versionMeta {
+  display: flex;
+  gap: 5px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.changeImpact {
+  margin-bottom: 6px;
+}
+.fileChange .notice {
+  margin: 10px 0 0;
+}
+.fileChange .ack {
+  display: block;
+  margin: 12px 0 2px;
+}
+.fileChange .ack small {
+  display: block;
+  margin: 5px 0 0 19px;
+}
+.versionScope,
+.versionMain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.versionScope {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.versionMain .actions,
+.versionScope .ant-btn {
+  flex: none;
+}
+.versionEntry {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px 16px;
+}
+.versionEntry + .versionEntry {
+  margin-top: 10px;
+}
+.versionMeta {
+  color: var(--muted);
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+.versionMeta .tag {
+  color: var(--green);
+  background: #e6f3eb;
+}
+.versionEntry > small {
+  display: block;
+  margin-top: 4px;
+}
+@media (max-width: 1150px) {
+  .fileList :is(th, td) {
+    padding-inline: 9px;
+  }
+  .fileList .filename {
+    max-width: clamp(150px, calc(100vw - 788px), 240px);
+  }
+  .fileList .fileOps .ant-btn {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+}

@@ -46,7 +46,7 @@ export function Records({
   ).length;
   const docs = t.docs
     .map((d, i) => ({ ...d, i }))
-    .filter((d) => d.done && d.kind === kind);
+    .filter((d) => d.selected && d.done && d.kind === kind);
   const val = (r: Row) =>
     sort === "company"
       ? t.docs[r.source].company

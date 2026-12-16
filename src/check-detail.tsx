@@ -52,6 +52,8 @@ type DetailProps = {
   open: (r: Row) => void;
   append: () => void;
   manualAction?: () => void;
+  combinedAction?: () => void;
+  proposed?: boolean;
 };
 
 export function CheckDetail({
@@ -59,6 +61,8 @@ export function CheckDetail({
   exit,
   append,
   manualAction,
+  combinedAction,
+  proposed,
   c,
   task,
   setTask,
@@ -163,15 +167,21 @@ export function CheckDetail({
                 ? "来自调节表，未独立验账"
                 : c.journal_source || "未取得日记账",
             ],
-            [
-              "银行对账单余额",
-              c.statement,
-              bank
-                ? "银行原始对账单"
-                : c.banks.length
-                  ? "对账单待核实"
-                  : "未匹配对账单",
-            ],
+            c.intraday
+              ? ["可用余额候选", c.intraday.available, "已按账号配对 · 待确认"]
+              : [
+                  c.combined_accounts?.length
+                    ? "银行余额合计"
+                    : "银行对账单余额",
+                  c.statement,
+                  c.combined_accounts?.length
+                    ? "合并 " + c.banks.length + " 户 · 仅本月"
+                    : bank
+                      ? "银行原始对账单"
+                      : c.banks.length
+                        ? "对账单待核实"
+                        : "未匹配对账单",
+                ],
             ["初始差额", c.initial_diff, "企业方 − 银行方"],
           ].map(([label, amount, source]) => (
             <div key={label}>
@@ -197,6 +207,30 @@ export function CheckDetail({
         <div className="cdTitle">
           <h3>原始单据</h3>
           <small>{sources.length} 条来源</small>
+          {combinedAction && (
+            <Button
+              size="small"
+              type={proposed ? "primary" : "default"}
+              disabled={saving}
+              onClick={() => leave(combinedAction)}
+            >
+              {c.combined_accounts?.length
+                ? "查看合并"
+                : proposed
+                  ? "核实合并建议"
+                  : "合并对账"}
+            </Button>
+          )}
+          {c.intraday && bank && (
+            <Button
+              size="small"
+              type="primary"
+              disabled={saving}
+              onClick={() => leave(() => open(bank))}
+            >
+              复核可用余额
+            </Button>
+          )}
           {manualAction && (
             <Button
               size="small"
@@ -227,7 +261,9 @@ export function CheckDetail({
             if (r.memory_note) sourceInfo.push(r.memory_note);
             if (copies.has(id))
               sourceInfo.push(`同页去重 ${copies.get(id)} 条`);
-            if (r.conflict.length) {
+            if (c.combined_accounts?.length && d.kind === "bank")
+              sourceInfo.unshift(r.account || "账号待核实");
+            if (r.conflict.length || c.combined_accounts?.length) {
               const balance = r.amounts[d.kind === "bank" ? 0 : 1];
               if (balance)
                 sourceInfo.push(
@@ -262,7 +298,8 @@ export function CheckDetail({
                     {titles[d.kind]} · {page}
                   </b>
                   <small>{file(d)}</small>
-                  {(r.conflict.length > 0 ||
+                  {(!!c.combined_accounts?.length ||
+                    r.conflict.length > 0 ||
                     r.memory_note ||
                     copies.has(id) ||
                     r.id.startsWith("manual:")) && (

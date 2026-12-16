@@ -17,7 +17,19 @@ type Source = {
   direction: number;
   total: string;
 };
-type Suggestion = { source: Source; remaining: string; candidates: string[] };
+type Suggestion = {
+  source: Source;
+  remaining: string;
+  candidates: string[];
+  held?: boolean;
+};
+type SourceChange = {
+  id: string;
+  source: Source;
+  amount: string;
+  choices: Source[];
+  waiting: boolean;
+};
 type Entry = {
   id: string;
   source: Source;
@@ -30,6 +42,12 @@ type Entry = {
   voided: string;
   links: { source: Source; amount: string; evidence: string }[];
   payments: { date: string; month: string; amount: string; evidence: string }[];
+  reviews?: {
+    previous: Source;
+    replacement: Source | null;
+    evidence: string;
+    at: string;
+  }[];
 };
 export type TrackingData = { prior: string; items: Entry[] };
 export type TrackingSummary = {
@@ -41,6 +59,7 @@ export type TrackingSummary = {
   repeated: string[];
   absent: string[];
   changed?: string[];
+  changes?: SourceChange[];
   suggestions: Suggestion[];
 };
 type Props = {
@@ -69,8 +88,8 @@ function status(row: Line, summary: TrackingSummary) {
   const i = row.entry;
   if (!i) return ["pending", "待登记"];
   if (i.voided) return ["", "已撤销"];
-  if (finished(i)) return ["auto", "已核销"];
   if (summary.changed?.includes(i.id)) return ["pending", "来源已变化"];
+  if (finished(i)) return ["auto", "已核销"];
   if (summary.late.includes(i.id)) return ["conflict", "已逾期"];
   if (!i.owner || !i.plan) return ["pending", "待分派"];
   return [
@@ -87,18 +106,22 @@ export function TrackingPanel({
   setEditing,
 }: Props) {
   const { message: toast, modal } = App.useApp();
-  const [filter, setFilter] = useState("open");
+  const changedCount = summary.changed?.length ?? 0;
+  const [tab, setFilter] = useState(changedCount ? "changed" : "open");
+  const filter = tab === "changed" && !changedCount ? "open" : tab;
   const [q, setQ] = useState("");
   const [key, pick] = useState("");
   const [dirty, edit] = useState(false);
   const [busy, wait] = useState(false);
   const items = task.tracking?.items ?? [];
   const rows: Line[] = [
-    ...summary.suggestions.map((suggestion) => ({
-      source: suggestion.source,
-      suggestion,
-      key: suggestion.source.key,
-    })),
+    ...summary.suggestions
+      .filter((s) => !s.held)
+      .map((suggestion) => ({
+        source: suggestion.source,
+        suggestion,
+        key: suggestion.source.key,
+      })),
     ...items.map((entry) => ({ source: entry.source, entry, key: entry.id })),
   ];
   const tabs: [string, string, number][] = [
@@ -108,18 +131,21 @@ export function TrackingPanel({
     ["absent", "本月未见", summary.absent.length],
     ["finished", "已结束", items.filter(finished).length],
   ];
+  if (changedCount) tabs.unshift(["changed", "来源待核实", changedCount]);
   const active = rows.find((r) => r.key === key);
   const filtered = rows.filter(({ entry, source, key }) => {
     const match =
       filter === "open"
         ? !finished(entry)
-        : filter === "finished"
-          ? finished(entry)
-          : filter === "late"
-            ? summary.late.includes(key)
-            : filter === "repeated"
-              ? summary.repeated.includes(key)
-              : summary.absent.includes(key);
+        : filter === "changed"
+          ? summary.changed?.includes(key)
+          : filter === "finished"
+            ? finished(entry)
+            : filter === "late"
+              ? summary.late.includes(key)
+              : filter === "repeated"
+                ? summary.repeated.includes(key)
+                : summary.absent.includes(key);
     return (
       match &&
       [
@@ -171,7 +197,9 @@ export function TrackingPanel({
       toast.success(
         payload.action === "clear"
           ? "已保存核销凭证与剩余金额"
-          : "跟进记录已更新",
+          : payload.action === "verify_source"
+            ? "已保存来源核实记录，原核销凭证及金额已保留"
+            : "跟进记录已更新",
       );
     } catch (e) {
       toast.error(message(e));
@@ -185,6 +213,8 @@ export function TrackingPanel({
         <div>
           <h1>未达跟踪</h1>
           <p>
+            {changedCount > 0 &&
+              changedCount + " 项来源有变更，请在月结前核实。"}
             {summary.unassigned
               ? summary.unassigned + " 项待登记或分派，需落实负责人和跟进日。"
               : "核销需要后续凭证，余额相符后仍可跟进。"}
@@ -227,7 +257,11 @@ export function TrackingPanel({
                 <th>公司 / 账号</th>
                 <th>未达事项</th>
                 <th className="num">
-                  {filter === "finished" ? "登记金额" : "待跟进金额"}
+                  {filter === "finished"
+                    ? "登记金额"
+                    : filter === "changed"
+                      ? "未核销金额"
+                      : "待跟进金额"}
                 </th>
                 <th>负责人 / 跟进日</th>
                 <th>状态</th>
@@ -261,7 +295,7 @@ export function TrackingPanel({
                     <td className="num">
                       {money(
                         i
-                          ? finished(i)
+                          ? finished(i) && filter !== "changed"
                             ? i.amount
                             : i.left
                           : suggestion!.remaining,
@@ -278,13 +312,21 @@ export function TrackingPanel({
                     <td>
                       <button
                         className="tr-open"
-                        aria-label={(i ? "查看跟进 " : "登记跟进 ") + s.account}
+                        aria-label={
+                          (summary.changed?.includes(row.key)
+                            ? "核实来源 "
+                            : i
+                              ? "查看跟进 "
+                              : "登记跟进 ") + s.account
+                        }
                       >
                         {!i
                           ? "登记跟进"
-                          : finished(i)
-                            ? "查看记录"
-                            : "跟进 / 核销"}{" "}
+                          : summary.changed?.includes(row.key)
+                            ? "核实来源"
+                            : finished(i)
+                              ? "查看记录"
+                              : "跟进 / 核销"}{" "}
                         <ChevronRight size={14} />
                       </button>
                     </td>
@@ -322,7 +364,7 @@ export function TrackingPanel({
             row={active}
             items={items}
             busy={busy}
-            changed={!!summary.changed?.includes(key)}
+            changes={summary.changes?.filter((c) => c.id === key) ?? []}
             save={save}
             change={() => change(true)}
           />
@@ -332,7 +374,14 @@ export function TrackingPanel({
   );
 }
 
-type Mode = "register" | "detail" | "link" | "assign" | "clear" | "void";
+type Mode =
+  | "register"
+  | "detail"
+  | "link"
+  | "assign"
+  | "clear"
+  | "void"
+  | "verify_source";
 const buttons: Record<Mode, string> = {
   register: "登记汇总事项",
   detail: "登记这笔明细",
@@ -340,12 +389,13 @@ const buttons: Record<Mode, string> = {
   assign: "保存跟进安排",
   clear: "保存核销凭证",
   void: "撤销本次登记",
+  verify_source: "确认核实结果",
 };
 type EditorProps = Pick<Props, "task" | "checks"> & {
   row: Line;
   items: Entry[];
   busy: boolean;
-  changed: boolean;
+  changes: SourceChange[];
   save: (p: Record<string, string>) => Promise<void>;
   change: () => void;
 };
@@ -355,16 +405,24 @@ function Editor({
   row,
   items,
   busy,
-  changed,
+  changes,
   save,
   change,
 }: EditorProps) {
   const { source: s, entry: i, suggestion: proposal } = row;
+  const pending = changes[0];
+  const [replacement, replace] = useState("");
   const candidates = items.filter((entry) =>
     proposal?.candidates.includes(entry.id),
   );
   const [mode, setMode] = useState<Mode>(
-    i ? "clear" : candidates.length ? "link" : "register",
+    pending
+      ? "verify_source"
+      : i
+        ? "clear"
+        : candidates.length
+          ? "link"
+          : "register",
   );
   const [owner, setOwner] = useState(i?.owner || "");
   const [plan, setPlan] = useState(i?.plan || "");
@@ -387,7 +445,8 @@ function Editor({
     save({
       action: mode === "detail" ? "register" : mode,
       id: mode === "link" ? ref : i?.id || "",
-      key: s.key,
+      key: pending?.source.key ?? s.key,
+      replacement,
       owner,
       plan,
       amount: mode === "register" ? proposal!.remaining : amount,
@@ -396,15 +455,17 @@ function Editor({
       date,
       evidence,
     });
-  const options: [Mode, string][] = i
-    ? [
-        ["clear", "凭证核销"],
-        ["assign", "调整跟进"],
-      ]
-    : [
-        ["register", "汇总跟踪"],
-        ["detail", "按明细登记"],
-      ];
+  const options: [Mode, string][] = pending
+    ? [["verify_source", "核实来源"]]
+    : i
+      ? [
+          ["clear", "凭证核销"],
+          ["assign", "调整跟进"],
+        ]
+      : [
+          ["register", "汇总跟踪"],
+          ["detail", "按明细登记"],
+        ];
   if (i && i.source.month === task.month && !i.payments.length)
     options.push(["void", "撤销登记"]);
   if (candidates.length) options.push(["link", "关联上月"]);
@@ -432,11 +493,6 @@ function Editor({
         </div>
       </div>
       <div className="tr-origin">
-        {changed && (
-          <p className="warn">
-            当前单据已无法核实原登记小计。请先核对来源，若曾重复登记可撤销无核销记录的本月事项。
-          </p>
-        )}
         <strong>
           {s.month} 调节表小计　{money(s.total)} {s.currency}
         </strong>
@@ -463,11 +519,26 @@ function Editor({
                 {a.date} 核销 {money(a.amount)} {s.currency}　{a.evidence}
               </p>
             ))}
+            {i.reviews?.map((review, j) => (
+              <p key={j} className="tr-review-note">
+                {review.at.slice(0, 10)} 核实来源　{review.previous.location}
+                {review.replacement
+                  ? " → " + review.replacement.location
+                  : " · 独立保留"}
+                <br />
+                {review.evidence}
+              </p>
+            ))}
             {i.voided && <p>撤销原因　{i.voided}</p>}
           </>
         )}
       </div>
-      {!finished(i) && (
+      {pending?.waiting && (
+        <div className="tr-source-change">
+          原件待换新，请先在文件清单替换或确认继续使用旧版。
+        </div>
+      )}
+      {!pending?.waiting && (pending || !finished(i)) && (
         <form
           onChange={change}
           onSubmit={(e) => {
@@ -475,18 +546,64 @@ function Editor({
             void submit();
           }}
         >
-          <div className="tr-tabs">
-            {options.map(([value, name]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => setMode(value)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+          {options.length > 1 && (
+            <div className="tr-tabs">
+              {options.map(([value, name]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          {mode === "verify_source" && pending && (
+            <>
+              <div className="tr-source-change">
+                <strong>
+                  原件变更，请核实
+                  {changes.length > 1 && "（还剩 " + changes.length + " 条）"}
+                </strong>
+                <p>
+                  {pending.source.location} · 原关联金额 {money(pending.amount)}{" "}
+                  {pending.source.currency}
+                </p>
+                <p>
+                  原登记和核销凭证会保留。核实完成前，系统暂停同账户、同方向小计的登记。
+                </p>
+              </div>
+              <label>
+                处理方式
+                <select
+                  required
+                  value={replacement}
+                  onChange={(e) => replace(e.target.value)}
+                >
+                  <option value="">请选择核实结果</option>
+                  {pending.choices.map((choice) => (
+                    <option key={choice.key} value={choice.key}>
+                      关联至 {choice.location} · 小计 {money(choice.total)}{" "}
+                      {choice.currency}
+                    </option>
+                  ))}
+                  <option value="independent">独立保留，不抵扣本月小计</option>
+                </select>
+                {!pending.choices.length && (
+                  <small>
+                    暂无同账户、同币种、同方向且金额足够的已核实小计。可先核实新单据，再回来关联。
+                  </small>
+                )}
+                {replacement === "independent" && (
+                  <small>
+                    新表中的调节项目将单独登记，请确认与原事项无重复。
+                  </small>
+                )}
+              </label>
+            </>
+          )}
           {mode === "register" && (
             <p>
               {candidates.length
@@ -604,20 +721,24 @@ function Editor({
               </label>
             </div>
           )}
-          {["link", "clear", "void"].includes(mode) && (
+          {["link", "clear", "void", "verify_source"].includes(mode) && (
             <label>
               {mode === "void"
                 ? "撤销原因"
-                : mode === "link"
-                  ? "确认同一事项的依据"
-                  : "核销证据"}
+                : mode === "verify_source"
+                  ? "核实依据"
+                  : mode === "link"
+                    ? "确认同一事项的依据"
+                    : "核销证据"}
               <textarea
                 required
                 rows={3}
                 placeholder={
                   mode === "void"
                     ? "原登记会保留，原项目重新进入待登记清单"
-                    : "银行入账原文、企业凭证号或核实说明"
+                    : mode === "verify_source"
+                      ? "请填写对照的新单据、凭证号或独立保留的原因"
+                      : "银行入账原文、企业凭证号或核实说明"
                 }
                 value={evidence}
                 onChange={(e) => setProof({ ...proof, [mode]: e.target.value })}

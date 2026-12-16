@@ -7,7 +7,7 @@ use crate::{
     Record, Task,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 mod tests;
@@ -97,6 +97,14 @@ impl Candidate {
         let bytes = serde_json::to_vec(&self.positions(t)?.map(collect)).ok()?;
         Some(blake3::hash(&bytes).to_string())
     }
+}
+
+pub fn decided(t: &Task, id: &str) -> bool {
+    t.pairing.decisions.iter().any(|d| {
+        d.pair.state == "confirmed"
+            && (d.pair.bank_id == id || d.pair.form_id == id)
+            && d.pair.signature(t).as_deref() == Some(&d.signature)
+    })
 }
 
 pub fn candidates(t: &Task, checks: &[Check]) -> Vec<Candidate> {
@@ -232,6 +240,132 @@ fn remember(store: &Store, t: &Task, ids: [usize; 2], account: &str) -> Res<Vec<
     }
     store.set_rules(&rules)?;
     Ok(inserted)
+}
+
+impl Decision {
+    fn touches(&self, ids: &HashSet<String>) -> bool {
+        ids.contains(&self.pair.bank_id) || ids.contains(&self.pair.form_id)
+    }
+}
+
+pub(crate) fn impact(t: &Task, ids: &HashSet<String>) -> usize {
+    t.pairing
+        .decisions
+        .iter()
+        .filter(|d| d.touches(ids))
+        .count()
+}
+
+// Legacy account rules (config 1) do not store reference counts. A decision
+// only owns the keys it inserted. Protect independent confirmations, including
+// those made later in another month or under the original bank spelling.
+fn protect_shared(t: &Task, removed: &HashSet<String>, keys: &mut HashMap<String, String>) {
+    for r in t
+        .rows
+        .iter()
+        .filter(|r| r.state == "confirmed" && !removed.contains(&r.id))
+    {
+        let d = &t.docs[r.source];
+        for alias in std::iter::once(&r.raw_account).chain(&r.aliases) {
+            let key = rule_key(d, r, alias);
+            if keys.get(&key).is_some_and(|v| norm(v) == norm(&r.account)) {
+                keys.remove(&key);
+            }
+        }
+    }
+    for decision in &t.pairing.decisions {
+        let p = &decision.pair;
+        if !p.remembered || decision.touches(removed) {
+            continue;
+        }
+        for (id, bank, alias) in [
+            (&p.bank_id, &p.bank_name, &p.bank_account),
+            (&p.form_id, &p.form_name, &p.form_account),
+        ] {
+            if let Some(r) = t.rows.iter().find(|r| &r.id == id) {
+                let original = Record {
+                    bank: bank.clone(),
+                    currency: r.currency.clone(),
+                    ..Default::default()
+                };
+                let key = rule_key(&t.docs[r.source], &original, alias);
+                if keys
+                    .get(&key)
+                    .is_some_and(|v| norm(v) == norm(&p.local_account))
+                {
+                    keys.remove(&key);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn withdraw(store: &Store, t: &mut Task, ids: &HashSet<String>) -> Res<()> {
+    let mut keys = HashMap::new();
+    let mut paired = ids.clone();
+    for d in t.pairing.decisions.iter().filter(|d| d.touches(ids)) {
+        store.log(&t.id, "撤下原件解除长短号决定", d)?;
+        let p = &d.pair;
+        if p.state != "confirmed" {
+            continue;
+        }
+        for key in &d.inserted {
+            keys.insert(key.clone(), p.local_account.clone());
+        }
+        let current = p.signature(t).as_deref() == Some(&d.signature);
+        for (id, bank, account) in [
+            (&p.bank_id, &p.bank_name, &p.bank_account),
+            (&p.form_id, &p.form_name, &p.form_account),
+        ] {
+            paired.insert(id.clone());
+            if ids.contains(id) || crate::manual::linked(t, id) {
+                continue;
+            }
+            let Some(r) = t.rows.iter_mut().find(|r| &r.id == id) else {
+                continue;
+            };
+            if r.state == "excluded" || r.account != p.local_account || r.bank != p.verified_bank {
+                continue;
+            }
+            if current {
+                set_identity(r, account, bank);
+            } else if &r.account != account || &r.bank != bank {
+                // An edit may have superseded this decision. Never restore
+                // fields from a stale signature over a later correction.
+                r.state = "pending".into();
+                r.issues
+                    .insert(0, "长短号依据已撤下，请重新核实账号和银行".into());
+            }
+        }
+    }
+    t.pairing.decisions.retain(|d| !d.touches(ids));
+    if keys.is_empty() {
+        return Ok(());
+    }
+    protect_shared(t, &paired, &mut keys);
+    let mut stmt = store
+        .0
+        .prepare("SELECT id FROM tasks WHERE id <> ?")
+        .map_err(err)?;
+    for id in stmt
+        .query_map([&t.id], |row| row.get::<_, String>(0))
+        .map_err(err)?
+    {
+        if keys.is_empty() {
+            break;
+        }
+        protect_shared(&store.load(&id.map_err(err)?)?, &HashSet::new(), &mut keys);
+    }
+    let mut rules = store.rules()?;
+    keys.retain(|key, account| rules.accounts.get(key) == Some(account));
+    if !keys.is_empty() {
+        for key in keys.keys() {
+            rules.accounts.remove(key);
+        }
+        store.set_rules(&rules)?;
+        store.log(&t.id, "撤回长短号映射", &keys)?;
+    }
+    Ok(())
 }
 
 // Caller owns a SQLite transaction, revision guard, task save and audit log.

@@ -90,6 +90,7 @@ export function Overview({
     );
 
   const { scope, tracking, pairs } = snapshot;
+  const changedItems = tracking.changed?.length ?? 0;
   const discoveries = scope.suggestions.filter((x) => !x.deferred);
   const pendingAccounts = discoveries.filter((x) => x.warning).length;
   const known = task.scope?.accounts.length ?? 0;
@@ -111,6 +112,17 @@ export function Overview({
     (c) => c.next_action === "form" || c.next_action === "statement",
   ).length;
   const stages = [
+    ...(changedItems
+      ? [
+          {
+            name: "核实未达事项来源",
+            n: changedItems + " 项",
+            icon: FileClock,
+            cls: "yellow",
+            click: () => go("tracking"),
+          },
+        ]
+      : []),
     ...(conflict
       ? [
           {
@@ -153,7 +165,7 @@ export function Overview({
         cls: "green",
         click: () => inspect({ action: x.action }),
       })),
-    ...(tracking.open
+    ...(tracking.open && !changedItems
       ? [
           {
             name: "跟踪未达事项",
@@ -191,7 +203,7 @@ export function Overview({
             {snapshot.gate.prior
               ? "上月结转待核实"
               : closed
-                ? tracking.open
+                ? tracking.open || changedItems
                   ? "已核对，仍有跟踪项"
                   : "本月核对完成"
                 : task.closing?.reopened
@@ -614,7 +626,7 @@ export function Overview({
       )}
       <div className="deskFoot">
         <ShieldCheck size={14} />
-        本机离线　·　v0.8.0
+        本机离线　·　v0.10.0
         <span>
           {scope.confirmed
             ? "本月缺件 " +

@@ -69,13 +69,13 @@ fn check_originals(root: &Path, db: &Connection) -> Res<()> {
         .map_err(err)?;
     for row in rows {
         let sources: Sources = serde_json::from_str(&row.map_err(err)?).map_err(err)?;
-        for d in sources.docs {
+        for d in sources.docs.into_iter().filter(|d| d.selected) {
             let path = resolve(root, &d.path)?;
             if !inspect(&path)?.is_some_and(|m| m.is_file())
                 || digest(&path)?.to_hex().as_str() != d.hash
             {
                 return Err(format!(
-                    "原件缺失或指纹与记录不同，请先核实并重新关联（{}）",
+                    "原件缺失或指纹与记录不同，请先处理变更或重新关联（{}）",
                     d.path
                 ));
             }

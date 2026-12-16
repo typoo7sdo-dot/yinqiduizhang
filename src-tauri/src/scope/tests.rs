@@ -47,6 +47,123 @@ fn summary(t: &Task) -> Summary {
     summarize(t, &mut matching::reconcile(t))
 }
 
+fn combined_fixture() -> (Task, Check) {
+    let mut t = sample();
+    t.scope.confirmed = true;
+    t.scope.accounts = vec![account("0002"), account("0003")];
+    t.docs.push(Doc {
+        kind: "form".into(),
+        ..t.docs[0].clone()
+    });
+    t.rows[0].amounts = vec!["70".into()];
+    t.rows.push(Record {
+        id: "other".into(),
+        account: "0003".into(),
+        amounts: vec!["30".into()],
+        ..t.rows[0].clone()
+    });
+    t.rows.push(Record {
+        id: "sheet".into(),
+        source: 1,
+        amounts: vec!["100".into(); 4],
+        ..t.rows[0].clone()
+    });
+    // Physical rows may occur in a different order than the register. The
+    // form's main account is not necessarily the first bank ID in the check.
+    let c = Check {
+        company: "示例".into(),
+        bank: "GT BANK".into(),
+        currency: "USD".into(),
+        account: "0002".into(),
+        date: "2026-11-30".into(),
+        banks: vec!["other".into(), "b".into()],
+        forms: vec!["sheet".into()],
+        combined_accounts: vec!["0003".into(), "0002".into()],
+        combined_balances: vec!["30".into(), "70".into()],
+        statement: "100".into(),
+        journal_source: "余额调节表".into(),
+        status: matching::OK.into(),
+        next_action: NextAction::Done,
+        ..Default::default()
+    };
+    (t, c)
+}
+
+#[test]
+fn combined_check_covers_each_member_with_one_shared_form() {
+    let (mut t, c) = combined_fixture();
+    let mut checks = vec![c];
+    let s = summarize(&t, &mut checks);
+    assert_eq!(
+        (s.total, s.covered, s.matched, s.missing, s.outside),
+        (2, 2, 2, 0, 0)
+    );
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].forms, ["sheet"]);
+    assert!(s
+        .positions
+        .iter()
+        .all(|p| p.bank == "已核实" && p.form == "合并表 · 已核实" && p.status == matching::OK));
+    assert!(
+        crate::monthly::gate(&t, &checks, &s, &Default::default(), vec![])
+            .issues
+            .is_empty()
+    );
+
+    t.rows[1].state = "pending".into();
+    checks[0].status = matching::MANUAL.into();
+    let s = summarize(&t, &mut checks);
+    assert_eq!((s.covered, s.matched, s.missing), (1, 0, 0));
+    assert_eq!(s.positions[0].bank, "已核实");
+    assert_eq!(s.positions[1].bank, "待复核");
+}
+
+#[test]
+fn combined_check_reports_each_unregistered_member_and_requires_full_waiver() {
+    let (mut t, mut c) = combined_fixture();
+    for i in 0..2 {
+        let mut partial = t.clone();
+        let omitted = partial.scope.accounts.remove(i);
+        let mut checks = vec![c.clone()];
+        let s = summarize(&partial, &mut checks);
+        assert_eq!(
+            (s.total, s.covered, s.matched, s.outside, s.missing),
+            (1, 1, 1, 1, 0)
+        );
+        assert_eq!(s.outside_accounts[0].account, omitted.account);
+        assert_eq!(s.outside_accounts[0].source, c.date);
+        assert_eq!(checks.len(), 1);
+        assert!(
+            !crate::monthly::gate(&partial, &checks, &s, &Default::default(), vec![])
+                .issues
+                .is_empty()
+        );
+    }
+    t.scope.accounts[0].waiver = "仅主户".into();
+    c.status = matching::MANUAL.into();
+    c.next_action = NextAction::Investigate;
+    assert!(!is_waived(&t, &c));
+    let mut checks = vec![c.clone()];
+    let s = summarize(&t, &mut checks);
+    assert_eq!((s.total, s.waived, s.covered, s.matched), (1, 1, 1, 0));
+    assert!(
+        crate::monthly::gate(&t, &checks, &s, &Default::default(), vec![])
+            .issues
+            .iter()
+            .any(|s| s.contains("组仍待确认"))
+    );
+    t.scope.accounts[1].waiver = "另一户".into();
+    assert!(is_waived(&t, &c));
+    checks[0].status = matching::WRONG.into();
+    let s = summarize(&t, &mut checks);
+    assert!(
+        crate::monthly::gate(&t, &checks, &s, &Default::default(), vec![])
+            .issues
+            .iter()
+            .any(|s| s.contains("调节不符"))
+    );
+}
+
 #[test]
 fn termination_cutoff_requires_a_confirmed_date_and_exact_identity() {
     let mut t = sample();

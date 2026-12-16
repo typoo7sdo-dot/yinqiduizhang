@@ -199,7 +199,7 @@ export function Setup({
           <Button onClick={() => maintain(false)}>清理识别缓存</Button>
         </div>
         <p>
-          银企对账助手 0.8.0　 ·　 PDF {c.pdf ? "已就绪" : "未安装"}　 ·　 OCR{" "}
+          银企对账助手 0.10.0　 ·　 PDF {c.pdf ? "已就绪" : "未安装"}　 ·　 OCR{" "}
           {c.ocr ? "已就绪" : "未安装"}
         </p>
         <small>数据库　{c.db}</small>

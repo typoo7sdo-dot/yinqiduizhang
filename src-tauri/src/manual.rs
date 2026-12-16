@@ -26,6 +26,9 @@ pub struct Link {
     pub state: String,
     pub original_bank: Record,
     pub original_form: Record,
+    /// Reproduce the exact confirmed row on undo. Later edits must survive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    adopted_available: Option<String>,
     bank_hash: String,
     form_hash: String,
     company: String,
@@ -64,6 +67,10 @@ struct Action {
 }
 
 impl Link {
+    pub(crate) fn touches(&self, indices: &[usize]) -> bool {
+        indices.contains(&self.original_bank.source) || indices.contains(&self.original_form.source)
+    }
+
     fn side(&self, t: &Task, bank: bool) -> Option<usize> {
         let (r, hash, kind) = if bank {
             (&self.original_bank, &self.bank_hash, "bank")
@@ -104,6 +111,13 @@ impl Link {
     }
 
     fn assign(&self, r: &mut Record) {
+        if let Some(value) = &self.adopted_available {
+            if r.id == self.bank_id {
+                r.amounts = vec![value.clone()];
+                r.blanks = vec![false];
+                r.state = "confirmed".into();
+            }
+        }
         if self.account != r.account
             || self.bank != r.bank
             || self.date != r.date
@@ -175,6 +189,16 @@ pub fn guard(t: &Task) -> Res<()> {
 fn single(t: &Task, checks: &[matching::Check]) -> (Vec<String>, Vec<String>) {
     let mut banks = Vec::new();
     let mut forms = Vec::new();
+    // A complete allocation already has a dedicated confirmation flow.
+    // Do not propose one of its members for an unrelated one-to-one link.
+    let combined = crate::combined::data(t);
+    let reserved: HashSet<&str> = combined
+        .groups
+        .iter()
+        .filter(|g| g.warning.is_empty())
+        .flat_map(|g| g.bank_ids.iter().chain([&g.form_id]))
+        .map(String::as_str)
+        .collect();
     let rows: std::collections::HashMap<_, _> = t.rows.iter().map(|r| (r.id.as_str(), r)).collect();
     for c in checks {
         let (id, dest) = match (c.banks.as_slice(), c.forms.as_slice()) {
@@ -186,7 +210,8 @@ fn single(t: &Task, checks: &[matching::Check]) -> (Vec<String>, Vec<String>) {
             continue;
         };
         let d = &t.docs[r.source];
-        if d.selected
+        if !reserved.contains(id.as_str())
+            && d.selected
             && d.done
             && d.error.is_empty()
             && !norm(&d.company).is_empty()
@@ -290,6 +315,32 @@ fn clear_to_change(store: &Store, t: &Task, link: &Link) -> Res<()> {
     Ok(())
 }
 
+// Keep the original sides available until both the catalogue reference and
+// any identity copied onto the surviving document have been rolled back.
+fn unlink(store: &Store, t: &mut Task, index: usize) -> Res<()> {
+    let link = t.manual_links.remove(index);
+    if link.state == "linked" {
+        crate::memory::forget_link(store, t, &link)?;
+        for (bank, original) in [(true, &link.original_bank), (false, &link.original_form)] {
+            if let Some(i) = link.side(t, bank) {
+                link.restore(&mut t.rows[i], original);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn withdraw(store: &Store, t: &mut Task, indices: &[usize]) -> Res<()> {
+    for index in (0..t.manual_links.len()).rev() {
+        let link = &t.manual_links[index];
+        if link.touches(indices) {
+            store.log(&t.id, "撤下原件解除手工匹配", link)?;
+            unlink(store, t, index)?;
+        }
+    }
+    Ok(())
+}
+
 // monthly::apply already owns the write transaction, log and task revision.
 pub fn apply(store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()> {
     if t.closing.closed {
@@ -310,21 +361,8 @@ pub fn apply(store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()>
         let link = &t.manual_links[index];
         if link.state == "linked" {
             clear_to_change(store, t, link)?;
-            crate::memory::forget_link(store, t, link)?;
-            for bank in [true, false] {
-                if let Some(i) = link.side(t, bank) {
-                    link.restore(
-                        &mut t.rows[i],
-                        if bank {
-                            &link.original_bank
-                        } else {
-                            &link.original_form
-                        },
-                    );
-                }
-            }
         }
-        t.manual_links.remove(index);
+        unlink(store, t, index)?;
         t.conflicts();
         return Ok(());
     }
@@ -338,6 +376,56 @@ pub fn apply(store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()>
     if !banks.contains(&op.bank_id) || !forms.contains(&op.form_id) {
         return Err("仅能选择当前月份未匹配、没有冲突的一条对账单和一条调节表".into());
     }
+    associate(store, t, op, None)
+}
+
+// Only called for a fresh server-side proposal after explicit review.
+// Keep the same reversible reference to both originals as a manual pairing.
+pub(crate) fn accept_intraday(store: &Store, t: &mut Task, check: &matching::Check) -> Res<()> {
+    let p = check
+        .intraday
+        .as_ref()
+        .filter(|p| p.agrees)
+        .ok_or("请单独核实有差异的余额")?;
+    let ([bank], [form]) = (check.banks.as_slice(), check.forms.as_slice()) else {
+        return Err("同一账户的原件不唯一".into());
+    };
+    let note = format!("按完整账号自动配对，已核实 {} 日间报告可用余额 {} 可作为 {} 月末账面余额，币种和截止日来自调节表", p.report_date, p.available, check.date);
+    associate(
+        store,
+        t,
+        Action {
+            bank_id: bank.clone(),
+            form_id: form.clone(),
+            action: "link".into(),
+            account: check.account.clone(),
+            bank: check.bank.clone(),
+            currency: check.currency.clone(),
+            date: check.date.clone(),
+            note,
+            identity_verified: true,
+            period_verified: true,
+            remember: false,
+        },
+        Some(p.available.clone()),
+    )?;
+    let row = t
+        .rows
+        .iter()
+        .find(|r| &r.id == bank)
+        .ok_or("找不到银行对账单")?;
+    if !row.errors(&t.month, "bank").is_empty() || !row.ready() {
+        return Err("请单独核实该账户原件".into());
+    }
+    Ok(())
+}
+
+fn associate(
+    store: &Store,
+    t: &mut Task,
+    op: Action,
+    adopted_available: Option<String>,
+) -> Res<()> {
     let find = |id: &str| {
         t.rows
             .iter()
@@ -360,6 +448,7 @@ pub fn apply(store: &Store, t: &mut Task, payload: serde_json::Value) -> Res<()>
         return Err("不同币种不能匹配，请先核实原件".into());
     }
     let mut link = Link {
+        adopted_available,
         bank_id: bank.id.clone(),
         form_id: form.id.clone(),
         original_bank: bank.clone(),

@@ -32,7 +32,12 @@ fn names(r: &Record) -> Vec<String> {
 }
 fn same_currency(t: &Task, b: &Record, r: &Rule) -> bool {
     let d = &t.docs[b.source];
-    norm(&d.company) == norm(&r.company) && norm(&b.currency) == r.currency
+    d.selected
+        && d.done
+        && !d.pending_replace
+        && d.error.is_empty()
+        && norm(&d.company) == norm(&r.company)
+        && norm(&b.currency) == r.currency
 }
 fn fits(b: &Record, raw: &str, rule: &Rule) -> bool {
     names(b)
@@ -62,6 +67,7 @@ fn opening(previous: Option<&Task>, b: &Record, r: &Rule) -> Option<bool> {
     let p = previous?;
     let mut matches = p.rows.iter().filter(|x| {
         x.ready()
+            && !p.docs[x.source].pending_replace
             && p.docs[x.source].kind == "bank"
             && key_for(p, x) == r.identity()
             && scope::valid_cutoff(p, x)
@@ -70,30 +76,52 @@ fn opening(previous: Option<&Task>, b: &Record, r: &Rule) -> Option<bool> {
     matches.next().is_none().then_some(last == v)
 }
 
+#[derive(Clone, Copy)]
+struct Evidence<'a> {
+    rule: &'a Rule,
+    month: &'a str,
+}
+
 struct Context<'a> {
-    active: Vec<&'a Rule>,
+    active: Vec<Evidence<'a>>,
     previous: Option<Task>,
-    closed: HashSet<[String; 4]>,
+    inactive: HashSet<[String; 4]>,
 }
 impl<'a> Context<'a> {
     fn new(store: &Store, t: &Task, book: &'a Book) -> Res<Self> {
-        let active: Vec<_> = book
+        let mut active: Vec<_> = book
             .rules
             .iter()
-            .filter(|r| r.enabled && r.before(&t.month).is_some())
+            .filter(|rule| rule.enabled)
+            .filter_map(|rule| {
+                Some(Evidence {
+                    rule,
+                    month: rule.evidence_month(&t.month)?,
+                })
+            })
             .collect();
         if active.is_empty() {
             return Ok(Self {
                 active,
                 previous: None,
-                closed: HashSet::new(),
+                inactive: HashSet::new(),
             });
         }
-        let mut closed: HashSet<_> = scope::closed_before(store, &t.month)?.into_keys().collect();
+        // Prefer the latest earlier reference, then the earliest later one.
+        // Ordering only breaks ties between equivalent account identities.
+        active.sort_by(
+            |a, b| match (a.month < t.month.as_str(), b.month < t.month.as_str()) {
+                (true, true) => b.month.cmp(a.month),
+                (false, false) => a.month.cmp(b.month),
+                (earlier_a, earlier_b) => earlier_b.cmp(&earlier_a),
+            },
+        );
+        let mut inactive: HashSet<_> = scope::closed_before(store, &t.month)?.into_keys().collect();
         let start = format!("{}-01", t.month);
+        let end = crate::month_end(&t.month)?;
         for a in &t.scope.accounts {
-            if !a.closed.is_empty() && a.closed < start {
-                closed.insert([
+            if (!a.closed.is_empty() && a.closed < start) || a.opened > end {
+                inactive.insert([
                     norm(&a.company),
                     bank_key(&a.bank),
                     norm(&a.account),
@@ -104,36 +132,32 @@ impl<'a> Context<'a> {
         Ok(Self {
             active,
             previous: monthly::predecessor(store, &t.month)?,
-            closed,
+            inactive,
         })
     }
-    fn known(&self, t: &Task, b: &Record) -> Vec<&'a Rule> {
+    fn known(&self, t: &Task, b: &Record) -> Vec<Evidence<'a>> {
         let mut out = BTreeMap::new();
-        for &r in &self.active {
+        let layout = format(&t.docs[b.source], b);
+        for &evidence in &self.active {
+            let r = evidence.rule;
             if !same_currency(t, b, r)
                 || !is_bank(&b.bank, r, &r.source_bank)
                 || !fits(b, &r.source_account, r)
             {
                 continue;
             }
-            if names(b).is_empty() && format(&t.docs[b.source], b) != r.format {
+            if names(b).is_empty() && layout != r.format {
                 continue;
             }
-            let score = |x: &Rule| {
-                (
-                    format(&t.docs[b.source], b) == x.format,
-                    x.before(&t.month).unwrap_or_default().to_owned(),
-                )
-            };
-            let entry = out.entry(r.identity()).or_insert(r);
-            if score(r) > score(entry) {
-                *entry = r;
+            let entry = out.entry(r.identity()).or_insert(evidence);
+            if layout == r.format && layout != entry.rule.format {
+                *entry = evidence;
             }
         }
         out.into_values().collect()
     }
     fn blocked(&self, t: &Task, r: &Rule) -> bool {
-        self.closed.contains(&r.identity())
+        self.inactive.contains(&r.identity())
             || (t.scope.confirmed
                 && !t.scope.accounts.iter().any(|a| {
                     [
@@ -194,7 +218,7 @@ pub fn suggest(store: &Store, t: &Task, data: &mut Data) -> Res<()> {
         let known = ctx.known(t, b);
         let missing = names(b).is_empty();
         let identities = known.len();
-        for rule in known {
+        for Evidence { rule, month } in known {
             let forms: Vec<_> = t
                 .rows
                 .iter()
@@ -210,15 +234,17 @@ pub fn suggest(store: &Store, t: &Task, data: &mut Data) -> Res<()> {
                         && ctx
                             .known(t, x)
                             .iter()
-                            .any(|other| other.identity() == rule.identity())
+                            .any(|other| other.rule.identity() == rule.identity())
                 });
             let gap = opening(ctx.previous.as_ref(), b, rule);
-            let month = rule.before(&t.month).unwrap().to_owned();
             let mut reason = vec![if missing {
-                "本页缺少账号，银行、币种及单据版式与历史记录一致"
+                "本页缺少账号，银行、币种及单据版式与已确认记录一致"
             } else {
-                "账户与历史匹配记录对应"
+                "账户与已确认的匹配记录对应"
             }];
+            if month > t.month.as_str() {
+                reason.push("参考较晚月份的账户身份，余额和截止日仍须按本月原件核实");
+            }
             let mut state = if missing { "suggest" } else { "exact" };
             if many {
                 state = "multiple";
@@ -234,7 +260,7 @@ pub fn suggest(store: &Store, t: &Task, data: &mut Data) -> Res<()> {
             }
             if ctx.blocked(t, rule) {
                 state = "warning";
-                reason.push("曾销户或未列入本月已核定清单，请核实");
+                reason.push("开户或销户日期不符，或未列入本月已核定清单，请核实");
             }
             if !missing && !fits(b, "", rule) {
                 state = "warning";
@@ -283,7 +309,7 @@ pub fn suggest(store: &Store, t: &Task, data: &mut Data) -> Res<()> {
                     form_id: form_id.to_string(),
                     account: rule.account.clone(),
                     bank: rule.bank.clone(),
-                    month: month.clone(),
+                    month: month.to_owned(),
                     reason: reason.join("。"),
                     state,
                 };
@@ -329,13 +355,14 @@ pub fn on_import(store: &Store, t: &mut Task, index: usize) -> Res<()> {
         return Ok(());
     }
     let d = t.docs.get(index).ok_or("无效的匹配来源")?;
-    if !d.done || !d.selected || !d.error.is_empty() {
+    if !d.done || !d.selected || d.pending_replace || !d.error.is_empty() {
         return Ok(());
     }
     let is_stmt = d.kind == "bank";
     let mut changes = vec![];
     for (i, r) in t.rows.iter().enumerate().filter(|(_, r)| r.source == index) {
         if !matches!(r.state.as_str(), "auto" | "pending")
+            || crate::manual::linked(t, &r.id)
             || !r.conflict.is_empty()
             || !scope::valid_cutoff(t, r)
             || r.raw_account.is_empty()
@@ -346,7 +373,8 @@ pub fn on_import(store: &Store, t: &mut Task, index: usize) -> Res<()> {
         }
         let mut candidates = BTreeMap::new();
         let mut issue = None;
-        for &rule in &ctx.active {
+        for &evidence in &ctx.active {
+            let rule = evidence.rule;
             if !same_currency(t, r, rule) {
                 continue;
             }
@@ -372,7 +400,7 @@ pub fn on_import(store: &Store, t: &mut Task, index: usize) -> Res<()> {
                 continue;
             }
             if ctx.blocked(t, rule) {
-                issue = Some("历史匹配账户曾销户或不在本月已核定范围内，请核实");
+                issue = Some("匹配账户开户或销户日期不符，或不在本月已核定范围内，请核实");
                 continue;
             }
             if is_stmt && opening(ctx.previous.as_ref(), r, rule) == Some(false) {
@@ -385,19 +413,20 @@ pub fn on_import(store: &Store, t: &mut Task, index: usize) -> Res<()> {
                 issue = Some("历史账号写法相同但原件版式已变化，请核实");
                 continue;
             }
-            candidates.insert(rule.identity(), rule);
+            candidates.entry(rule.identity()).or_insert(evidence);
         }
         if candidates.len() > 1 {
             issue = Some("同一原账号对应多条匹配记忆，请核实");
         }
-        if let Some(rule) = candidates.values().next() {
+        if let Some(&evidence) = candidates.values().next() {
+            let rule = evidence.rule;
             // The separate, explicit account mapping can already have converted
             // an alias. Never overwrite a different local number based on which
             // document happened to finish OCR first.
             if norm(&r.account) != norm(&rule.account) {
                 issue = Some("原件账号与历史本地账号不同，请先核实对应关系");
             } else if issue.is_none() && (rule.bank != r.bank || rule.account != r.account) {
-                changes.push((i, Some(*rule), ""));
+                changes.push((i, Some(evidence), ""));
             }
         }
         if let Some(warning) = issue {
@@ -406,8 +435,10 @@ pub fn on_import(store: &Store, t: &mut Task, index: usize) -> Res<()> {
     }
     for (i, choice, warning) in changes {
         let r = &mut t.rows[i];
-        if let Some(rule) = choice {
-            let month = rule.before(&t.month).unwrap();
+        if store.read_draft(&t.id, &r.id)?.is_some() {
+            continue;
+        }
+        if let Some(Evidence { rule, month }) = choice {
             let original = (&r.bank, &r.account);
             store.log(
                 &t.id,
