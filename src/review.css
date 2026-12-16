@@ -1,0 +1,593 @@
+.shell .review {
+  --ink: #103a33;
+  --accent: #106552;
+  --line: #dce5df;
+  --lime: #c5ef88;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: #f4f6f3;
+  color: var(--ink);
+  overflow: hidden;
+}
+.shell .review > .bar {
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: nowrap;
+  padding: 8px 22px;
+  gap: 9px;
+}
+.shell .review > .bar > b {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 390px;
+  padding-left: 17px;
+  border-left: 1px solid var(--line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.shell .review > .bar .ant-btn {
+  flex-shrink: 0;
+  height: 31px;
+  border-radius: 7px;
+}
+.shell .review .rvPosition {
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: #6b7c76;
+  padding: 0 6px;
+}
+.review .rvPosition i {
+  display: block;
+  height: 3px;
+  background: #e4ebe5;
+  margin-top: 4px;
+  width: 56px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.review .rvPosition em {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.review .rvKeyboard {
+  color: #5a776c;
+  display: grid;
+  place-items: center;
+}
+.shell .review .work {
+  padding: 14px 18px 18px;
+  gap: 14px;
+  min-height: 0;
+  display: flex;
+}
+.shell .review .source,
+.shell .review .edit {
+  border-radius: 11px;
+  min-width: 0;
+  overflow: hidden;
+}
+.shell .review .source {
+  container-type: inline-size;
+  background: #20342f;
+  border: 1px solid #20342f;
+  color: white;
+  scrollbar-color: #778c85 #354740;
+}
+.shell .review .sourceName {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  padding: 11px 16px;
+  font-size: 13px;
+  color: #f5f9f6;
+}
+.review .sourceName > svg {
+  color: var(--lime);
+  flex: none;
+}
+.review .sourceName > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review .sourceName span {
+  border: 1px solid #547565;
+  border-radius: 5px;
+  font-size: 11px;
+  padding: 2px 7px;
+  flex: none;
+  margin-left: auto;
+  color: #d5f5b8;
+}
+.review .sourceName span.contrastLabel {
+  border-color: #769889;
+  color: #f3fffb;
+}
+.shell .review .tools {
+  gap: 4px;
+  padding: 6px 12px;
+  color: #f2f7f5;
+  background: #2b403a;
+  border: 0;
+  font:
+    13px "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+}
+.shell .review .tools button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 6px;
+}
+.shell .review .tools select {
+  color: white;
+  background: #1b2f29;
+  border: 1px solid #496159;
+  padding: 2px 6px;
+  height: 28px;
+  color-scheme: dark;
+}
+.review .rvZoom {
+  min-width: 38px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.shell .review .tools button:hover:not(:disabled) {
+  color: #fff;
+  background: #4a645b;
+}
+.shell .review .tools .rvCrop {
+  gap: 6px;
+  width: auto;
+  padding: 0 10px;
+  color: #e1ffc5;
+  border: 1px solid #6c8e71;
+  margin-left: 6px;
+}
+.shell .review .tools button.selected {
+  color: #123931;
+  background: var(--lime);
+}
+.shell .review .viewer {
+  background: #495a55;
+  padding: 20px 22px;
+  min-height: 0;
+  color: #263c34;
+}
+.shell .review .viewer .ant-spin-dot-item {
+  background: var(--lime);
+}
+.shell .review .grid {
+  box-shadow: 0 3px 11px #0a1c1838;
+}
+.shell .review .grid td {
+  border: solid #d8e5de;
+  border-width: 0 1px 1px 0;
+}
+.shell .review .grid td:first-child {
+  background: #edf3ef;
+  color: #567266;
+}
+.shell .review .help,
+.shell .review .snippet {
+  padding: 7px 14px;
+  background: #def2c9;
+  color: #1b4b39;
+  font-size: 13px;
+}
+.review .rvReaderStatus {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: #d7e3de;
+  font-size: 12px;
+  padding: 8px 16px;
+}
+.review .rvReaderStatus span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review .rvReaderStatus svg {
+  color: var(--lime);
+  flex: none;
+}
+.review .rvReaderStatus small {
+  flex: none;
+  color: #c5d4ce;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.review .pageFrame {
+  position: relative;
+  margin: 0 auto;
+  overflow: clip;
+  background: #fff;
+  box-shadow: 0 3px 12px #101e1a66;
+}
+.review .pageFrame .imgWrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+@container (max-width:540px) {
+  .shell .review .tools {
+    padding: 5px 6px;
+    gap: 2px;
+  }
+  .shell .review .tools button,
+  .shell .review .tools .rvCrop {
+    width: 24px;
+    height: 26px;
+    padding: 0;
+    margin-left: 0;
+  }
+  .shell .review .tools .rvCrop span {
+    display: none;
+  }
+  .shell .review .tools select {
+    padding: 2px;
+  }
+  .shell .review .viewer {
+    padding: 9px;
+  }
+  .shell .review .sourceName,
+  .shell .review .rvReaderStatus {
+    padding: 8px 10px;
+  }
+}
+.shell .review .edit {
+  width: clamp(358px, 31vw, 472px);
+  border: 1px solid #d5e0d8;
+  box-shadow: 0 2px 4px #1c352d08;
+}
+.review .rvInspectorTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 17px 19px 14px;
+}
+.review .rvInspectorTitle svg {
+  color: var(--accent);
+}
+.review .rvInspectorTitle small {
+  color: #9c580c;
+}
+.review .rvInspectorTitle h2 {
+  font-weight: 650;
+  letter-spacing: 0.2px;
+  color: var(--ink);
+  font-size: 17px;
+}
+.review .rvJump {
+  display: flex;
+  flex: none;
+  padding: 5px 9px;
+  background: #f0f5f1;
+  border-block: 1px solid #dfebe2;
+}
+.review .rvJump button {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #24684e;
+  padding: 5px 6px;
+  border-radius: 5px;
+}
+.review .rvJump button:not(:disabled):hover {
+  background: #d9ecde;
+}
+.shell .review .edit .fields {
+  border: none;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 16px 8px 16px 18px;
+  scrollbar-gutter: stable;
+  scrollbar-color: #bed1c5 transparent;
+  overscroll-behavior: contain;
+}
+.review .rvGroupTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 0 5px;
+  scroll-margin-top: 6px;
+}
+.review .rvGroupTitle:before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.review .rvGroupTitle:after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: #e5eee7;
+  margin-left: 4px;
+}
+.review .rvGroupTitle small {
+  color: var(--accent);
+  font-weight: 500;
+}
+.review .rvIdentity,
+.shell .review .fields > .pair,
+.review .rvAmountGrid {
+  display: grid;
+  gap: 0 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.review .rvIdentity,
+.shell .review .fields > .pair {
+  grid-template-columns: minmax(85px, 0.82fr) minmax(160px, 1.18fr);
+}
+.shell .review .fields label:not(.remember) {
+  font-size: 12px;
+  color: #53665e;
+  margin: 5px 0 7px;
+  gap: 5px;
+}
+.shell .review .fields input:not([type="checkbox"]) {
+  height: 35px;
+  border-radius: 6px;
+  border-color: #d5e0d9;
+  color: #1a352e;
+  background: #fbfcfa;
+  padding: 5px 9px;
+  min-width: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.shell .review .fields .rvSingleAmount input {
+  font: 600 18px "Segoe UI";
+  height: 42px;
+  background: #f2f9ed;
+  color: #175d48;
+}
+.shell .review .fields input::placeholder {
+  font: 12px "Microsoft YaHei UI";
+  color: #8a9b94;
+}
+.shell .review .fields input:focus {
+  outline: 2px solid #acd8c6;
+  border-color: #217356;
+  background: #fff;
+}
+.shell .review .fields .chips {
+  margin: 4px 0 8px;
+}
+.shell .review .fields .link,
+.shell .review .fields .chips button,
+.shell .review .fields summary {
+  color: #106552;
+}
+.shell .review .fields .link,
+.shell .review .fields .chips button {
+  background: #edf5ef;
+  border-radius: 5px;
+}
+.shell .review .fields .chips button.selected {
+  background: #dbf1df;
+  box-shadow: inset 0 0 0 1px #4b8e67;
+}
+.shell .review .fields .rvConflict button.ant-btn-primary {
+  background: #106552;
+  color: white;
+}
+.shell .review .rvIssues {
+  padding: 10px 13px;
+  background: #fff6dc;
+  border: 1px solid #f0dfb2;
+  color: #895215;
+  font-size: 13px;
+}
+.review .rvIssues > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.shell .review .edit footer {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 9px;
+  border-color: var(--line);
+  padding: 14px 16px;
+  background: #fff;
+}
+.shell .review .edit footer .ant-btn {
+  height: 37px;
+  padding: 0 13px;
+  border-radius: 7px;
+}
+.shell .review .edit footer .ant-btn-primary {
+  background: var(--accent);
+}
+.shell .review .edit footer .ant-btn-primary:hover {
+  background: #13775f;
+}
+.shell .review .edit footer .ant-btn:only-child {
+  grid-column: 1/-1;
+}
+.review .fields .rvRule {
+  display: block;
+  line-height: 1.7;
+}
+.review .rvConflict,
+.review .rvPages,
+.review .rvDash {
+  padding: 10px;
+  background: #f3f7f4;
+  border-radius: 6px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.review .rvConflict {
+  background: #fff4f3;
+  border: 1px solid #ffd9d5;
+  overflow-wrap: anywhere;
+}
+.review .rvConflict > strong {
+  color: #972e26;
+}
+.review .rvConflict[data-kind="duplicate"] {
+  background: #f0f7ff;
+  border-color: #cbe2f7;
+}
+.review .rvConflict[data-kind="duplicate"] > strong {
+  color: #195990;
+}
+.review .rvConflict[data-kind="verify"] {
+  background: #fff8eb;
+  border-color: #f0dfb2;
+}
+.review .rvConflict[data-kind="verify"] > strong {
+  color: #895215;
+}
+.review .rvConflict p,
+.review .rvPages p {
+  font-size: 12px;
+  margin-top: 5px;
+}
+.review .rvConflict select {
+  width: 100%;
+  margin-top: 8px;
+  padding: 4px;
+  height: 31px;
+  font-size: 12px;
+}
+.review .rvConflict table {
+  font-size: 12px;
+  table-layout: fixed;
+  white-space: normal;
+  margin: 8px 0;
+  background: #fff;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.review .rvConflict td,
+.review .rvConflict th {
+  text-align: right;
+  vertical-align: top;
+  padding: 6px 4px;
+}
+.review .rvConflict tr > :first-child {
+  width: 73px;
+  text-align: left;
+}
+.review .rvConflict .chips button {
+  background: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 4px 6px;
+  height: auto;
+}
+.review .rvConflict button.ant-btn-primary {
+  background: #106552;
+  color: white;
+}
+.rvSelection {
+  max-height: 55vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.rvSelection p {
+  margin: 4px 0 12px;
+}
+.review .fields .rvCopies {
+  background: #eef7f2;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 0 0 9px;
+}
+.review .rvCopies summary {
+  color: var(--accent);
+}
+.review .rvCopies .inlineLink {
+  display: block;
+  overflow-wrap: anywhere;
+  text-align: left;
+  margin-top: 4px;
+}
+.review .rvPagesTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.review .rvPages details {
+  margin: 4px 0 0;
+}
+.review .rvPages .pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.review .rvPages .link {
+  background: white;
+  padding: 4px 6px;
+}
+.review .rvEvidence button {
+  display: block;
+  padding: 6px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-radius: 4px;
+  background: #eef5f0;
+  width: 100%;
+}
+.review .rvEvidence button:hover,
+.review .rvPages .link:hover {
+  color: #106552;
+  background: #e4f3e3;
+}
+
+@media (max-width: 1180px), (max-height: 720px) {
+  .shell .review > .bar {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .shell .review .work {
+    padding: 9px 12px 12px;
+    gap: 10px;
+  }
+  .review .rvInspectorTitle {
+    padding: 10px 14px;
+  }
+  .shell .review .edit .fields {
+    padding: 10px 4px 10px 13px;
+  }
+  .shell .review .edit footer {
+    padding: 9px 12px;
+  }
+  .review .rvJump {
+    padding: 3px 6px;
+  }
+  .shell .review .fields input:not([type="checkbox"]) {
+    height: 32px;
+  }
+  .shell .review .fields .rvSingleAmount input {
+    font-size: 16px;
+  }
+}

@@ -1,0 +1,178 @@
+.checks .summaryChecks {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 15px;
+}
+.summaryChecks button {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  background: #fff;
+  border-radius: 8px;
+  flex: 1;
+  padding: 12px 17px;
+  border: 1px solid var(--line);
+}
+.summaryChecks b {
+  font: 600 21px var(--figures);
+  margin-left: auto;
+}
+.summaryChecks button:hover,
+.summaryChecks button[aria-pressed="true"] {
+  background: #e7f5ec;
+  border-color: #2e866d;
+}
+.checks .scroll {
+  max-height: calc(100vh - 345px);
+  min-height: 165px;
+}
+.checks .bar select {
+  max-width: 190px;
+}
+.checks .records th,
+.checks .records td {
+  padding: 12px 15px;
+}
+.checkReason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  max-width: 315px;
+  min-width: 160px;
+  white-space: normal;
+  line-height: 1.5;
+}
+.checkReason svg {
+  flex: none;
+  color: #698276;
+}
+.checkReason span {
+  color: var(--green);
+  font-weight: 600;
+}
+.checkReason small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 2px 0 0;
+}
+.checks .panel {
+  margin-bottom: 12px;
+}
+.checkHint {
+  font-size: 12px;
+}
+.splitView {
+  display: flex;
+  gap: 15px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 16px 20px;
+}
+.caseQueue {
+  width: clamp(242px, 21vw, 355px);
+  background: white;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.queueBack {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 19px;
+  color: var(--green);
+  font-weight: 600;
+}
+.queueBack span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.queueLabel {
+  color: #576b61;
+  font-size: 12px;
+  padding: 8px 17px;
+  background: #f7f9f7;
+  line-height: 1.5;
+}
+.queueScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.caseRow {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  padding: 13px 15px 13px 17px;
+  gap: 7px;
+  border-bottom: 1px solid #eaf0eb;
+  border-left: 3px solid transparent;
+}
+.caseRow > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.caseRow span small {
+  margin-left: auto;
+}
+.caseRow > small {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.caseRow > span:last-child {
+  color: var(--muted);
+  font-size: 12px;
+}
+.caseRow:hover,
+.queueBack:hover {
+  background: #f4faf6;
+}
+.caseRow[aria-current] {
+  background: #e9f6ef;
+  border-left-color: var(--green);
+}
+.caseRow[aria-current] strong {
+  color: var(--green);
+}
+@media (max-height: 780px) {
+  .checks .scroll {
+    max-height: calc(100vh - 315px);
+  }
+  .splitView {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+}
+@media (max-width: 1190px) {
+  .checks .records th,
+  .checks .records td {
+    padding: 10px 9px;
+  }
+  .checks .bar {
+    gap: 6px;
+    padding: 12px;
+  }
+  .checks .bar select {
+    max-width: 154px;
+    padding-inline: 5px;
+  }
+  .checks .search input[type="search"] {
+    width: 160px;
+  }
+  .splitView {
+    padding: 10px;
+    gap: 10px;
+  }
+}

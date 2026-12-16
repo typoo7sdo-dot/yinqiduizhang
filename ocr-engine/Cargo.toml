@@ -1,0 +1,14 @@
+[package]
+name = "ocr-engine"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+image = { version = "0.25", default-features = false }
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

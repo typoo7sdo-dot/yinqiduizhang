@@ -1,0 +1,168 @@
+.scopePage .heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.draftTabs,
+.draftIntro,
+.draftActions,
+.draftTabs button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.draftTabs {
+  padding: 0 20px;
+  gap: 26px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.draftTabs button {
+  padding: 13px 0 12px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 500;
+  gap: 6px;
+}
+.draftTabs button[aria-pressed="true"] {
+  color: var(--green);
+  font-weight: 650;
+  border-color: currentColor;
+}
+.draftTabs b {
+  font: 600 13px var(--figures);
+}
+.draftIntro {
+  padding: 10px 20px;
+  background: #ecf6ee;
+  color: var(--deep);
+  font-size: 13px;
+}
+.draftIntro span {
+  flex: 1;
+}
+.draftRow .draftNumber {
+  font: 600 14px var(--figures);
+  overflow-wrap: anywhere;
+  max-width: 220px;
+}
+.draftRow .draftHold {
+  color: var(--muted);
+}
+.draftRow .draftActions {
+  gap: 14px;
+  white-space: nowrap;
+}
+.scopePage .records .draftRow td {
+  cursor: default;
+}
+.scopePage .autoRegister .scroll {
+  max-height: calc(100vh - 420px);
+}
+.scopePage .draftRow .tag {
+  white-space: normal;
+  display: inline-block;
+}
+.scopePage .heading h1 .tag {
+  font-weight: 500;
+}
+.scopePage .bar,
+.scopeTally {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.scopeTally {
+  padding: 15px 20px;
+  background: #e7f0e8;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.scopeTally b {
+  color: var(--deep);
+  font: 600 18px var(--figures);
+  margin-inline: 4px;
+}
+.scopePage .scroll {
+  max-height: calc(100vh - 380px);
+  min-height: 158px;
+}
+.scopePage .records :is(td, th),
+.scopePreview :is(td, th) {
+  padding: 11px 12px;
+}
+.scopeRemove {
+  color: #786e67;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+.scopeRemove:hover {
+  color: #a33a24;
+}
+.scopeReason {
+  max-width: 170px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.scopeEmpty {
+  text-align: center;
+  padding: 48px 12%;
+  border-top: 1px solid var(--line);
+  color: var(--green);
+}
+.scopeEmpty h2 {
+  margin: 12px 0 6px;
+}
+.scopePage .scopeHelp,
+.scopeEmpty p,
+.scopeEditor p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.scopeEditor {
+  margin: 20px 0 6px;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.scopeEditor label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.scopeEditor label.scopeWaiver {
+  display: flex;
+  align-items: center;
+}
+.scopeEditor input:disabled {
+  background: #f4f6f3;
+}
+.scopeWide,
+.scopeWaiver,
+.scopeEditor p {
+  grid-column: 1/-1;
+}
+.scopeText {
+  margin-top: 14px;
+  width: 100%;
+}
+.scopePreview {
+  max-height: 330px;
+  overflow: auto;
+  margin: 14px 0;
+}
+@media (max-width: 1150px) {
+  .scopePage .records :is(td, th) {
+    padding-inline: 8px;
+  }
+  .scopePage .search input[type="search"] {
+    width: 140px;
+  }
+}

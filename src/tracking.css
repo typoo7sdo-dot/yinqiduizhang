@@ -1,0 +1,126 @@
+.tr-page .tr-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+}
+.tr-bar > div,
+.tr-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.tr-bar button,
+.tr-tabs button {
+  color: #526b60;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.tr-bar button span {
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+.tr-bar button:hover,
+.tr-tabs button:hover {
+  background: #f1f5f3;
+}
+.tr-bar button[aria-pressed="true"],
+.tr-tabs button[aria-pressed="true"] {
+  background: #def1e8;
+  color: #115e49;
+  font-weight: 600;
+}
+.tr-page .tr-open {
+  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #116853;
+}
+.tr-footer {
+  padding: 13px 18px;
+  color: #62776d;
+  font-size: 12px;
+  border-top: 1px solid #e4ebe7;
+  line-height: 1.7;
+}
+.tr-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-direction: column;
+  padding: 54px 24px;
+  color: #478470;
+}
+.tr-detail {
+  display: grid;
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.tr-source {
+  background: #154e41;
+  color: #d4e9df;
+  padding: 18px 20px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.tr-source h2 {
+  color: white;
+  margin: 14px 0 2px;
+}
+.tr-source strong {
+  display: block;
+  color: #ceefae;
+  font-size: 26px;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.tr-origin {
+  font-size: 13px;
+  line-height: 1.8;
+}
+.tr-origin p + p {
+  margin-top: 6px;
+}
+.tr-detail form {
+  display: grid;
+  gap: 15px;
+  border-top: 1px solid #dce6df;
+  padding-top: 16px;
+}
+.tr-detail form p {
+  font-size: 13px;
+}
+.tr-detail label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.tr-detail textarea {
+  border: 1px solid #d5dfda;
+  padding: 10px;
+  border-radius: 7px;
+  resize: vertical;
+  font: inherit;
+}
+.tr-detail input,
+.tr-detail select {
+  width: 100%;
+}
+.tr-pair {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+@media (max-width: 1200px) {
+  .tr-page td,
+  .tr-page th {
+    padding: 11px;
+  }
+  .tr-bar button {
+    padding-inline: 7px;
+  }
+}

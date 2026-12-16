@@ -1,0 +1,432 @@
+.overview .monthSummary,
+.monthSummary > span,
+.heroTitle,
+.heroTitle button,
+.heroCount,
+.heroNumbers,
+.heroNumbers button,
+.overview .line,
+.coverage,
+.companyToggle,
+.deskFoot,
+.firmName,
+.overview .heading .actions {
+  display: flex;
+  align-items: center;
+}
+.monthSummary {
+  gap: 23px;
+}
+.monthSummary > span {
+  color: var(--muted);
+  gap: 11px;
+  font-size: 14px;
+}
+.monthSummary i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  background: #95a59e;
+  border-radius: 50%;
+}
+.overview .heading .actions {
+  gap: 20px;
+}
+.overviewTop {
+  display: grid;
+  grid-template-columns: 1.44fr 1fr;
+  gap: 18px;
+}
+.overviewTop .panel {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.overview .line,
+.heroTitle {
+  justify-content: space-between;
+  gap: 10px;
+}
+.balanceHero {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(110deg, #0b382e, #195849);
+  color: white;
+  padding: 23px 29px;
+  border-radius: 14px;
+  justify-content: space-between;
+}
+.contours {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 62%;
+  height: 100%;
+  pointer-events: none;
+}
+.balanceHero > *:not(svg) {
+  position: relative;
+}
+.heroTitle {
+  font-size: 16px;
+  font-weight: 600;
+}
+.heroTitle button {
+  gap: 5px;
+  color: #d6ebdf;
+  font-weight: 400;
+  font-size: 14px;
+}
+.heroCount {
+  gap: 12px;
+  margin: 9px 0 18px;
+}
+.heroCount strong {
+  font: 600 60px/1.17 var(--figures);
+  color: white;
+}
+.heroCount > span {
+  color: #fff;
+  font-size: 15px;
+}
+.heroCount .matchRate {
+  color: #d3e7dd;
+  margin-left: 8px;
+}
+.overview .heroCount .limeButton.ant-btn {
+  background: #c5ef88;
+  color: #10382a;
+  border-color: transparent;
+  margin-left: auto;
+  height: 40px;
+}
+.overview .heroCount .limeButton.ant-btn:hover {
+  background: #def8b0;
+  color: #10382a;
+}
+.heroNumbers {
+  justify-content: space-between;
+  gap: 10px;
+}
+.heroNumbers button {
+  color: #dcf1e4;
+  gap: 11px;
+  padding: 0;
+  font-size: 14px;
+}
+.heroNumbers b {
+  color: #fff;
+  font: 600 22px/1.3 var(--figures);
+}
+.heroNumbers button:hover,
+.heroTitle button:hover {
+  text-decoration: underline;
+  color: white;
+}
+.heroTrack {
+  height: 7px;
+  display: flex;
+  gap: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 0 0 12px;
+  background: #ffffff24;
+}
+.heroTrack i,
+.dot {
+  background: currentColor;
+}
+.dot {
+  display: inline-block;
+  border-radius: 50%;
+  height: 8px;
+  width: 8px;
+  flex: none;
+}
+.dot0 {
+  color: #199373;
+}
+.dot1 {
+  color: #428ca3;
+}
+.dot2 {
+  color: #ca4b37;
+}
+.dot3 {
+  color: #cf8016;
+}
+.heroTrack .dot0 {
+  color: #9de5ba;
+}
+.heroTrack .dot1 {
+  color: #8bcdd0;
+}
+.heroTrack .dot2 {
+  color: #ff988c;
+}
+.heroTrack .dot3 {
+  color: #f6ca81;
+}
+.overview .rangeBox {
+  padding: 23px 25px;
+  justify-content: space-between;
+  gap: 14px;
+}
+.rangeBox p {
+  font-size: 14px;
+  line-height: 1.8;
+  max-width: 560px;
+}
+.coverage {
+  justify-content: space-between;
+  gap: 10px;
+}
+.coverage > div {
+  display: grid;
+  gap: 4px;
+}
+.coverage strong {
+  font: 600 21px var(--figures);
+}
+.overviewTop h2 {
+  font-size: 18px;
+}
+.overviewTop small {
+  font-size: 13px;
+}
+.breakdown .line,
+.backlog .line {
+  padding: 18px 23px;
+}
+.breakdown .foot {
+  border-top: 1px solid var(--line);
+  margin-top: auto;
+  padding-block: 14px;
+}
+.breakdown :is(th, td) {
+  padding: 12px 16px;
+  font-size: 14px;
+}
+.breakdown :is(th, td):first-child {
+  padding-left: 23px;
+}
+.breakdown td strong {
+  font: 600 19px var(--figures);
+}
+.breakdown :is(th, td):nth-child(2) {
+  text-align: center;
+}
+.breakdown :is(th, td):last-child {
+  text-align: right;
+}
+.overview .todos {
+  padding: 0 23px 13px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.todos button {
+  flex: 1;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  border-top: 1px solid #e8efe9;
+  gap: 13px;
+  padding: 10px 0;
+  font-size: 15px;
+  font-weight: 550;
+}
+.todos b {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 500;
+}
+.todos button > svg {
+  color: #84978b;
+}
+.todos button:hover,
+.companyToggle:hover {
+  color: var(--green);
+  background: #f6faf7;
+}
+.taskGlyph {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #e7f4ed;
+  color: #13694f;
+}
+.taskGlyph.yellow {
+  background: #fff3d8;
+  color: #8c530e;
+}
+.taskGlyph.red {
+  background: #ffebe7;
+  color: #aa412e;
+}
+.noIssues {
+  margin: auto;
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 28px;
+}
+.companyToggle {
+  margin-top: 18px;
+  gap: 10px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  width: 100%;
+  padding: 16px 22px;
+  font-weight: 600;
+}
+.companyToggle > span {
+  margin-left: auto;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 400;
+}
+.companyToggle[aria-expanded="true"] {
+  border-radius: 11px 11px 0 0;
+}
+.companyToggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(90deg);
+}
+.overview .companies {
+  margin-top: -1px;
+  border-radius: 0 0 11px 11px;
+}
+.companies .bar h2 {
+  display: none;
+}
+.companies .bar {
+  padding: 11px 21px;
+}
+.sourceJump {
+  color: var(--muted);
+  font-size: 13px;
+}
+.sourceJump button {
+  margin-left: 11px;
+}
+.switcher {
+  background: #f1f5f1;
+  padding: 3px;
+  border-radius: 6px;
+}
+.switcher button {
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 5px;
+}
+.switcher button[aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 3px #12382420;
+  color: var(--green);
+}
+.firmName {
+  gap: 9px;
+}
+.firmName svg,
+.deskFoot svg {
+  color: var(--green);
+}
+.deskFoot {
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 15px;
+}
+.deskFoot span {
+  margin-left: auto;
+}
+@media (max-width: 1190px) {
+  .overviewTop {
+    grid-template-columns: 1.4fr 1fr;
+    gap: 12px;
+  }
+  .balanceHero,
+  .overview .rangeBox {
+    padding: 18px 20px;
+  }
+  .overviewTop h2 {
+    font-size: 16px;
+  }
+  .heroNumbers button {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .breakdown :is(th, td) {
+    padding: 10px;
+    font-size: 13px;
+  }
+  .companies :is(th, td) {
+    padding: 10px;
+  }
+}
+@media (max-height: 800px) {
+  .balanceHero,
+  .overview .rangeBox {
+    padding-block: 17px;
+  }
+  .heroCount strong {
+    font-size: 52px;
+  }
+  .heroCount {
+    margin: 7px 0 13px;
+  }
+  .heroNumbers b {
+    font-size: 19px;
+  }
+  .overviewTop {
+    gap: 14px;
+  }
+  .breakdown .line,
+  .backlog .line {
+    padding-block: 13px;
+  }
+  .breakdown :is(th, td) {
+    padding-block: 9px;
+  }
+  .companyToggle {
+    padding-block: 12px;
+    margin-top: 14px;
+  }
+}
+@media (max-height: 680px) {
+  .heroCount strong {
+    font-size: 44px;
+  }
+  .heroCount {
+    margin: 5px 0 9px;
+  }
+  .balanceHero,
+  .overview .rangeBox {
+    padding-block: 13px;
+    gap: 6px;
+  }
+  .heroTrack {
+    margin-bottom: 3px;
+  }
+  .breakdown .line,
+  .backlog .line {
+    padding-block: 10px;
+  }
+  .breakdown :is(th, td) {
+    padding-block: 6px;
+  }
+  .companyToggle {
+    padding-block: 10px;
+    margin-top: 10px;
+  }
+  .overviewTop {
+    gap: 10px;
+  }
+}

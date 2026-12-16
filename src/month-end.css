@@ -1,0 +1,63 @@
+.monthly {
+  max-width: 1390px !important;
+}
+.monthly .monthLink {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 17px 23px;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+.monthLink strong {
+  margin-left: auto;
+  color: var(--green);
+  font-weight: 500;
+}
+.monthLink:hover,
+.monthly summary:hover {
+  background: #f3f9f6;
+}
+.monthly details {
+  border-top: 1px solid var(--line);
+}
+.monthly summary {
+  cursor: pointer;
+  padding: 14px 21px;
+  color: var(--green);
+}
+.monthly details p {
+  padding: 8px 22px;
+  line-height: 1.65;
+}
+.gateReasons {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 17px 20px;
+  background: #fff7e6;
+  color: #874f0a;
+  font-size: 13px;
+}
+.gateReasons span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.decision p {
+  margin: 10px 0;
+}
+.journalDetails {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0 8px;
+}
+.journalDetails input {
+  width: 50%;
+  font-size: 13px;
+}
+.monthly .notice button {
+  display: inline-flex;
+}

@@ -1,0 +1,459 @@
+/* The launch surface has no active project, month or application navigation. */
+.projectStart {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  overflow: auto;
+  background: #f0f4f0;
+  padding: 32px;
+}
+.projectLanding {
+  width: min(890px, 100%);
+  display: grid;
+  grid-template-columns: 42% minmax(0, 1fr);
+  height: clamp(444px, 65vh, 532px);
+  border-radius: 18px;
+  background: white;
+  overflow: hidden;
+  box-shadow:
+    0 18px 60px rgba(28, 64, 55, 0.08),
+    0 0 0 1px rgba(18, 51, 38, 0.05);
+}
+.projectLead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: clamp(36px, 5vh, 55px) 44px;
+  background: linear-gradient(147deg, #103b33 5%, #114d3e 95%);
+}
+.projectLead > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.projectLead h1 {
+  font-size: 26px;
+  letter-spacing: 1px;
+  color: #fff;
+  font-weight: 650;
+}
+.projectLead > div:first-child > svg {
+  width: 40px;
+  height: 40px;
+}
+.projectArt {
+  width: 100%;
+  max-height: 188px;
+}
+.projectActions {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+}
+.projectActions .ant-btn {
+  flex: 1;
+  height: 45px;
+  box-shadow: none;
+  font-size: 15px;
+  border-radius: 8px;
+}
+.projectLead .projectActions {
+  flex-direction: column;
+}
+.projectLead .projectActions .ant-btn {
+  flex: none;
+  color: #f1f8ee;
+  border-color: #698f80;
+  background: transparent;
+}
+.projectLead .projectActions .ant-btn:hover:not(:disabled) {
+  color: #fff;
+  background: #315f51;
+  border-color: #a7ccbb;
+}
+.projectLead .projectActions .ant-btn-primary {
+  background: #c5ef88;
+  color: #103a33;
+  border-color: #c5ef88;
+  font-weight: 600;
+}
+.projectLead .projectActions .ant-btn-primary:hover:not(:disabled) {
+  background: #daf8aa;
+  color: #103a33;
+  border-color: #daf8aa;
+}
+.projectLead .projectActions .ant-btn:disabled {
+  opacity: 0.7;
+}
+.recentProjects {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(36px, 5vh, 55px) 36px 28px;
+}
+.recentProjects h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #24463d;
+  font-size: 18px;
+  line-height: 40px;
+  margin: 0 0 12px 10px;
+}
+.recentProjects h2 svg {
+  color: #527469;
+}
+.recentBlank {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #a0b5a8;
+  gap: 12px;
+  padding-bottom: 42px;
+}
+.recentBlank p {
+  font-size: 14px;
+  color: #70827b;
+}
+.recentList {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cddecf transparent;
+}
+.recentList button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  color: #8da498;
+  width: 100%;
+  padding: 14px 11px;
+  border-radius: 9px;
+}
+.recentList button:hover {
+  background: #f1f7f1;
+  color: #106552;
+}
+.recentList button > svg {
+  flex: none;
+}
+.recentName {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.recentName strong,
+.recentName small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recentName strong {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.recentName small {
+  font:
+    13px "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+}
+.projectGlyph,
+.monthGlyph {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: #106552;
+  background: #e9f3ea;
+}
+.projectGlyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+}
+.projectSwitcher .projectActions {
+  padding: 14px 0 16px;
+}
+.projectSwitcher .recentProjects {
+  padding: 0;
+  max-height: 42vh;
+}
+.projectSwitcher .recentList button {
+  padding: 12px 8px;
+}
+.projectSwitcher .recentProjects h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.projectSwitcher .recentBlank {
+  padding-block: 26px;
+}
+.projectForm {
+  padding: 18px 0 12px;
+}
+.projectForm label {
+  display: grid;
+  gap: 8px;
+  color: #243e35;
+  font-weight: 500;
+}
+.projectForm .ant-input {
+  height: 40px;
+}
+.projectForm p,
+.exportResult p {
+  margin: 12px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.exportResult .actions {
+  margin: 14px 0 6px;
+  gap: 10px;
+}
+.projectDrop {
+  min-width: 0;
+  flex: 0 1 auto;
+  margin-right: clamp(10px, 2vw, 42px);
+}
+.projectDrop .brand {
+  margin-right: 0;
+  flex: none;
+}
+.projectTrigger,
+.projectFolder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: 7px;
+  color: #526e62;
+  padding: 7px 5px;
+  border-radius: 6px;
+}
+.projectTrigger:enabled:hover,
+.projectFolder:enabled:hover,
+.projectTrigger[aria-expanded="true"] {
+  background: #edf5ed;
+  color: #106552;
+}
+.projectTrigger strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: clamp(148px, 14vw, 255px);
+  font-size: 16px;
+}
+.projectTrigger svg,
+.projectFolder {
+  flex: none;
+}
+.projectDrop .projectMenu {
+  width: 254px;
+}
+.projectMenu > div {
+  padding: 12px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  border-bottom: 1px solid #e5ede7;
+  margin-bottom: 4px;
+}
+.projectMenu > div small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.5;
+  font:
+    12px "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+}
+.projectMenu hr {
+  border: none;
+  border-top: 1px solid #e5ede7;
+  margin: 5px;
+}
+.shell .topbar nav,
+.shell .topbar > .period,
+.shell .topbar > .ant-btn {
+  flex: none;
+}
+.shell .projectFirst,
+.shell .monthStart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.monthGlyph {
+  width: 70px;
+  height: 70px;
+  border-radius: 19px;
+  background: #e3f1e5;
+}
+.shell .projectFirst h1 {
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+  max-width: 76%;
+}
+.shell .projectFirst p {
+  margin: 7px 0 22px;
+}
+.monthCanvas {
+  max-width: 810px;
+  width: 100%;
+  flex: none;
+}
+.monthTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 16px;
+}
+.monthTitle h1 {
+  font-size: 23px;
+  font-weight: 650;
+  color: #193e32;
+}
+.monthStartCard,
+.monthTools button {
+  background: white;
+  border: 1px solid #dce6de;
+  border-radius: 13px;
+  box-shadow: 0 1px 2px #22393103;
+}
+.monthStartCard {
+  padding: clamp(26px, 6vh, 64px) 26px;
+}
+.monthStartCard h2 {
+  font-size: 22px;
+  font-weight: 650;
+  margin: 17px 0 7px;
+}
+.monthStartCard p {
+  margin: 0 0 22px;
+  color: #63766b;
+}
+.monthStartCard .ant-btn,
+.projectFirst .ant-btn {
+  box-shadow: none;
+  padding-inline: 24px;
+  font-size: 15px;
+}
+.monthTools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+  margin-top: 15px;
+}
+.monthTools button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 16px;
+  padding: 21px 24px;
+  color: #106552;
+}
+.monthTools button:hover:not(:disabled) {
+  border-color: #7db398;
+  background: #f8fbf8;
+}
+.monthTools button span {
+  flex: 1;
+  display: grid;
+  gap: 5px;
+}
+.monthTools button strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.monthTools button small {
+  font-size: 13px;
+}
+.shell .projectSettings {
+  padding: 20px 24px;
+  overflow-wrap: anywhere;
+}
+.shell .projectSettings p {
+  margin: 7px 0 15px;
+}
+.shell .projectSettings .actions {
+  gap: 9px;
+}
+.sourceIssue {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 8px clamp(18px, 3vw, 52px);
+  color: #84521b;
+  background: #fff6df;
+  font-size: 13px;
+}
+.sourceIssue details {
+  max-height: 104px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.sourceIssue button {
+  flex: none;
+  color: #106552;
+  text-decoration: underline;
+}
+.sourceIssue summary {
+  cursor: pointer;
+}
+@media (max-width: 1470px) {
+  .projectDrop {
+    gap: 5px;
+    margin-right: 10px;
+  }
+  .projectTrigger strong {
+    max-width: 144px;
+    font-size: 15px;
+  }
+}
+@media (max-width: 1210px) {
+  .projectDrop {
+    gap: 2px;
+    margin-right: 7px;
+  }
+  .projectTrigger strong {
+    max-width: 116px;
+    font-size: 14px;
+  }
+  .shell .overview .monthSummary {
+    gap: 15px;
+  }
+  .shell .overview .monthSummary > span {
+    font-size: 13px;
+    gap: 7px;
+  }
+  .shell .overview .heading .actions {
+    gap: 8px;
+  }
+  .shell .overview .heading .actions .ant-btn {
+    padding-inline: 11px;
+  }
+}
+@media (max-height: 700px) {
+  .shell .projectSettings {
+    padding: 15px 20px;
+    margin-bottom: 12px;
+  }
+  .shell .projectSettings p {
+    margin: 5px 0 9px;
+  }
+  .monthStartCard {
+    padding-block: 28px;
+  }
+  .monthTools button {
+    padding: 17px;
+  }
+}

@@ -1,0 +1,464 @@
+.shell main > section.manualMatch.manualMatch {
+  --mmAccent: #106552;
+  --mmInk: #103a33;
+  --mmLine: #d9e3db;
+  --mmGap: clamp(10px, 1.1vw, 18px);
+  padding: 12px clamp(14px, 1.6vw, 30px) 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--mmInk);
+  min-width: 0;
+}
+.manualMatch .mmLine {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.mmHead h1 {
+  font-size: 21px;
+}
+.mmHead small {
+  color: #5f776c;
+  font-size: 14px;
+}
+.mmTabs {
+  display: flex;
+  gap: 2px;
+  background: #e4ece6;
+  border-radius: 9px;
+  padding: 3px;
+}
+.mmTabs button {
+  padding: 6px 16px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: #52695f;
+}
+.mmTabs button[aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 4px #102a1d16;
+  color: var(--mmAccent);
+  font-weight: 600;
+}
+.mmTabs button:hover {
+  color: var(--mmAccent);
+}
+.mmBoard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 24.5vw, 365px);
+  min-height: 460px;
+  gap: var(--mmGap);
+  flex: 1;
+}
+.mmCompare {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--mmGap);
+}
+.mmGuide {
+  grid-column: 1/-1;
+  min-height: 40px;
+  padding: 6px 13px;
+  border: 1px solid #d3e8d9;
+  background: #e5f2e8;
+  font-size: 13px;
+  color: #305848;
+  border-radius: 9px;
+}
+.mmGuide svg,
+.mmGuide b,
+.mmGuide .ant-btn {
+  flex: none;
+  color: var(--mmAccent);
+}
+.mmGuide span,
+.mmMeta > div,
+.mmFields h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mmSide,
+.mmInspector {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--mmLine);
+  background: white;
+  overflow: hidden;
+  box-shadow: 0 2px 4px #203e2b06;
+}
+.mmPicker {
+  padding: 14px 14px 10px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mmPicker .mmLine svg {
+  color: var(--mmAccent);
+}
+.mmPicker h2 {
+  font-size: 15px;
+}
+.mmOption {
+  font-size: 13px;
+  white-space: normal;
+  word-break: break-word;
+  padding: 3px 0;
+}
+.mmOption small {
+  display: block;
+  font-size: 12px;
+}
+.mmPicker .ant-select {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+.mmPicker .ant-select .ant-select-selector {
+  border-color: #cfddd4;
+  background: #f9fbf9;
+}
+.mmPicker .ant-select .ant-select-selection-search input {
+  border: none;
+  background: transparent;
+  outline: 0;
+  padding: 0;
+  height: 100%;
+}
+.mmState {
+  color: #915215;
+  background: #fff0d7;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.mmState.auto,
+.mmState.confirmed {
+  color: #106552;
+  background: #e6f4e9;
+}
+.mmMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  font-size: 12px;
+  color: #5b7067;
+  font-variant-numeric: tabular-nums;
+}
+.mmMeta > div {
+  flex: 1 1 64px;
+  min-width: 60px;
+}
+.mmMeta strong {
+  font-size: 13px;
+}
+.mmMeta b {
+  font-size: 14px;
+  margin-left: auto;
+  overflow-wrap: anywhere;
+  color: var(--mmAccent);
+}
+.shell .manualMatch .review.mmReader {
+  flex: 1;
+  min-height: 0;
+}
+.shell .manualMatch .mmReader .source {
+  border-radius: 0;
+}
+.shell .manualMatch .mmReader .sourceName span {
+  display: none;
+}
+.shell .manualMatch .mmReader .rvReaderStatus {
+  padding: 6px 10px;
+}
+.mmEmpty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  color: #60786d;
+  background: #fafcf9;
+  padding: 20px;
+  text-align: center;
+}
+.mmEmpty p {
+  font-size: 13px;
+  max-width: 220px;
+}
+.mmFields,
+.mmHistory {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  padding: 17px;
+  scrollbar-color: #c5d5ca transparent;
+}
+.mmFields h2 {
+  font-size: 16px;
+  color: var(--mmInk);
+}
+.mmDelta {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 9px 11px;
+  background: #fff3df;
+  color: #915215;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.mmDelta.equal {
+  color: #106552;
+  background: #e5f4e9;
+}
+.mmDelta span {
+  flex: none;
+}
+.mmDelta strong {
+  font-size: 16px;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.mmWarning {
+  display: flex;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #99510a;
+  margin-top: 9px;
+  font-weight: 500;
+}
+.mmWarning svg {
+  flex: none;
+  margin-top: 2px;
+}
+.mmHints {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 11px;
+  background: #f0f6fa;
+  border-radius: 7px;
+  color: #235475;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mmHints.caution {
+  color: #955315;
+  background: #fff5e6;
+}
+.mmHints strong,
+.mmSaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: inherit;
+}
+.mmClue {
+  padding-top: 3px;
+}
+.mmClue + .mmClue {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #23547525;
+}
+.mmClue b {
+  font-size: 14px;
+}
+.mmClue small {
+  display: block;
+  color: inherit;
+}
+.mmClue button {
+  flex: none;
+  margin-left: auto;
+  border-radius: 5px;
+  padding: 1px 9px;
+  background: #fff;
+  color: var(--mmAccent);
+  border: 1px solid #afcfbf;
+}
+.mmClue button:hover:enabled {
+  border-color: var(--mmAccent);
+}
+.mmSingle {
+  overflow: auto;
+  justify-content: safe center;
+}
+.mmSingle > * {
+  flex: none;
+}
+.mmRemember {
+  display: grid;
+  gap: 3px;
+}
+.mmRemember small {
+  font-size: 12px;
+}
+.mmSaved {
+  color: var(--mmAccent);
+  font-size: 13px;
+}
+.mmFields fieldset {
+  margin: 13px 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  min-width: 0;
+  border: none;
+  gap: 11px;
+}
+.mmFields label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #496257;
+  font-size: 13px;
+  min-width: 0;
+}
+.mmFields label input:not([type="checkbox"]) {
+  font-size: 14px;
+  padding: 6px 9px;
+  height: 34px;
+  width: 100%;
+}
+.mmFields label input[readonly] {
+  background: #f4f7f4;
+  color: #476859;
+}
+.mmFields .mmDates {
+  display: grid;
+  grid-template-columns: minmax(60px, 0.8fr) minmax(144px, 1.6fr);
+  gap: 10px;
+}
+.mmFields label.mmCheck,
+.mmRemember label.mmCheck {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--mmInk);
+  font-size: 13px;
+  cursor: pointer;
+}
+.mmSubmit {
+  padding: 13px 17px;
+  border-top: 1px solid var(--mmLine);
+  background: #fcfdfb;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.mmSubmit small {
+  line-height: 1.6;
+}
+.mmSubmit .ant-btn-primary {
+  flex: 1;
+}
+.mmSubmit p {
+  overflow-wrap: anywhere;
+  max-height: 100px;
+  overflow: auto;
+  font-size: 13px;
+}
+.mmHistory {
+  padding: 9px;
+}
+.mmHistory button {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  padding: 13px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mmHistory button:hover {
+  background: #f6f8f6;
+}
+.mmHistory button[aria-current="true"] {
+  background: #eaf5eb;
+  border-color: #b2d4bb;
+}
+.mmHistory strong {
+  font-size: 14px;
+}
+@media (max-width: 1150px) {
+  .manualMatch .mmPicker {
+    padding: 10px;
+    gap: 8px;
+  }
+  .manualMatch .mmLine {
+    gap: 6px;
+  }
+  .manualMatch .mmMeta {
+    gap: 4px 7px;
+  }
+  .mmMeta b {
+    font-size: 13px;
+  }
+}
+@media (max-height: 730px) {
+  .shell main > section.manualMatch.manualMatch {
+    padding-block: 8px 10px;
+    gap: 7px;
+  }
+  .mmCompare {
+    row-gap: 8px;
+  }
+  .mmGuide {
+    min-height: 32px;
+    padding: 3px 10px;
+  }
+  .mmFields {
+    padding: 12px 14px;
+  }
+  .mmHints {
+    margin-top: 6px;
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  .mmFields fieldset {
+    gap: 7px;
+    margin-top: 8px;
+  }
+  .mmFields label {
+    gap: 3px;
+  }
+  .mmFields label input:not([type="checkbox"]) {
+    height: 30px;
+    padding-block: 4px;
+  }
+  .mmDelta {
+    margin-top: 7px;
+    padding: 5px 9px;
+  }
+  .mmWarning {
+    margin-top: 6px;
+  }
+  .mmSubmit {
+    padding: 9px 14px;
+    gap: 6px;
+  }
+  .mmRemember small {
+    line-height: 1.3;
+  }
+}

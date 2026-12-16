@@ -1,0 +1,28 @@
+{
+  "name": "bankdesk",
+  "version": "0.8.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 1420 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "dist:win": "tauri build --bundles nsis"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "antd": "^5.27.0",
+    "lucide-react": "^0.552.0",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0"
+  }
+}

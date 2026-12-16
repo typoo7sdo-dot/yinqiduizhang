@@ -1,0 +1,304 @@
+.shell .pairView {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #f4f6f3;
+  padding: 22px clamp(18px, 3vw, 52px) 26px;
+}
+.pairLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pairHead {
+  margin: 0 auto 18px;
+  width: 100%;
+  max-width: 1460px;
+}
+.pairHead h1 {
+  font-size: 23px;
+}
+.pairHead > span {
+  font-variant-numeric: tabular-nums;
+  color: #536c64;
+  font-size: 13px;
+  min-width: 44px;
+  text-align: center;
+}
+.pairLayout {
+  display: grid;
+  grid-template-columns: clamp(212px, 19vw, 292px) minmax(0, 1fr);
+  gap: 18px;
+  min-height: 0;
+  align-items: start;
+  width: 100%;
+  max-width: 1460px;
+  margin: 0 auto;
+}
+.pairRail,
+.pairDetail,
+.pairEmpty {
+  background: white;
+  border: 1px solid #dce5de;
+  border-radius: 12px;
+  min-height: 0;
+  overflow: auto;
+  max-height: 100%;
+  scrollbar-color: #c0d2c8 transparent;
+}
+.pairRail {
+  padding-bottom: 7px;
+}
+.pairTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: sticky;
+  top: 0;
+  background: white;
+  padding: 11px 12px;
+  border-bottom: 1px solid #e7ede9;
+}
+.pairTabs button {
+  border-radius: 7px;
+  color: #61746c;
+  font-size: 13px;
+  height: 33px;
+}
+.pairTabs button[aria-pressed="true"] {
+  color: #106552;
+  font-weight: 600;
+  background: #e5f2ec;
+}
+.pairCase {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 8px;
+  width: 100%;
+  padding: 17px 17px;
+  border-left: 3px solid transparent;
+  overflow-wrap: anywhere;
+}
+.pairCase + .pairCase {
+  border-top: 1px solid #ecf0ed;
+}
+.pairCase:hover {
+  background: #f5f8f6;
+}
+.pairCase[aria-current="true"] {
+  background: #eff7ee;
+  border-left-color: #106552;
+}
+.pairCase[aria-current="true"] strong {
+  color: #106552;
+}
+.pairDetail {
+  padding: 23px 26px 0;
+  overflow-wrap: anywhere;
+}
+.pairEmpty {
+  display: grid;
+  min-height: 300px;
+  place-items: center;
+  align-content: center;
+  gap: 16px;
+  color: #106552;
+}
+.pairTitle {
+  padding-bottom: 19px;
+  border-bottom: 1px solid #e7ede8;
+  margin-bottom: 19px;
+}
+.pairTitle h2 {
+  font-size: 19px;
+}
+.pairTitle small {
+  font: 500 14px "Segoe UI";
+  margin-left: auto;
+}
+.pairColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.pairSource,
+.pairSource .pairLine {
+  min-width: 0;
+}
+.pairSource .pairLine > svg {
+  color: #106552;
+}
+.pairSource .pairLine button,
+.pairReset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #106552;
+  font-size: 13px;
+  margin-left: auto;
+  padding: 3px 0;
+}
+.pairSource .pairLine button:hover,
+.pairReset:hover {
+  text-decoration: underline;
+}
+.pairSheet {
+  background: #f7f9f6;
+  border: 1px solid #e2e9e2;
+  border-radius: 8px;
+  padding: 17px 18px;
+  margin: 11px 0 8px;
+  font-size: 13px;
+  color: #496056;
+}
+.pairNumber {
+  font:
+    600 clamp(15px, 1.3vw, 20px) Consolas,
+    monospace;
+  color: #1b332e;
+  margin: 11px 0 18px;
+  min-height: 1.4em;
+}
+.pairNumber mark {
+  color: #113d2c;
+  background: #d9f4ad;
+  border-radius: 3px;
+  padding: 1px 0;
+}
+.pairSheet .pairLine {
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 11px;
+  border-top: 1px solid #dce6df;
+}
+.pairSheet .pairLine strong {
+  font: 600 16px "Segoe UI";
+  margin-left: auto;
+}
+.pairLocation > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #64776d;
+  font-size: 12px;
+  flex: 1;
+}
+.pairLocation small {
+  max-width: 42%;
+  font-size: 12px;
+}
+.pairSource details {
+  margin-top: 7px;
+  font-size: 12px;
+}
+.pairSource summary {
+  cursor: pointer;
+  color: #106552;
+}
+.pairSource details p {
+  margin: 6px 0;
+  color: #4b6259;
+  white-space: pre-wrap;
+}
+.pairNotice,
+.pairResolved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  line-height: 1.6;
+  font-size: 13px;
+  padding: 11px 14px;
+  margin: 19px 0;
+  background: #fff6df;
+  color: #86500c;
+}
+.pairNotice svg {
+  flex: none;
+}
+.pairResolved {
+  background: #eef6ee;
+  color: #106552;
+}
+.pairDecision .pairColumns label {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  color: #455f55;
+  font-size: 13px;
+}
+.pairDecision .pairColumns select,
+.pairDecision .pairColumns input {
+  width: 100%;
+  font-size: 14px;
+  height: 37px;
+}
+.pairRemember {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #53675e;
+  font-size: 13px;
+  margin: 16px 0 4px;
+}
+.pairReset {
+  margin-left: 16px;
+}
+.pairActions {
+  padding: 16px 0 19px;
+  margin-top: 19px;
+  background: white;
+  border-top: 1px solid #e7ede9;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+@media (max-height: 750px), (max-width: 1180px) {
+  .shell .pairView {
+    padding: 13px 17px;
+  }
+  .pairHead {
+    margin-bottom: 11px;
+  }
+  .pairLayout {
+    gap: 12px;
+  }
+  .pairDetail {
+    padding: 13px 16px 0;
+  }
+  .pairTitle {
+    padding-bottom: 11px;
+    margin-bottom: 10px;
+  }
+  .pairTitle h2 {
+    font-size: 17px;
+  }
+  .pairColumns {
+    gap: 12px;
+  }
+  .pairSheet {
+    padding: 11px 12px;
+    margin: 7px 0;
+  }
+  .pairSheet .pairLine {
+    padding-top: 7px;
+  }
+  .pairNumber {
+    margin: 6px 0 9px;
+  }
+  .pairNotice {
+    padding: 7px 11px;
+    margin: 12px 0;
+  }
+  .pairRemember {
+    margin-top: 10px;
+  }
+  .pairActions {
+    margin-top: 11px;
+    padding: 11px 0 12px;
+  }
+  .pairCase {
+    padding: 13px;
+  }
+}

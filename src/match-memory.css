@@ -1,0 +1,124 @@
+.matchMemory .heading .ant-btn {
+  flex: none;
+}
+.matchMemory .heading p {
+  max-width: 62em;
+}
+.matchMemory .search input[type="search"],
+.memoryDialog .search input[type="search"] {
+  width: 254px;
+  font-size: 13px;
+}
+.matchMemory table,
+.memoryDialog table {
+  table-layout: fixed;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.matchMemory th:nth-child(1) {
+  width: 14%;
+}
+.matchMemory th:nth-child(4) {
+  width: 112px;
+}
+.matchMemory th:nth-child(5) {
+  width: 94px;
+}
+.matchMemory th:last-child {
+  width: 178px;
+}
+.matchMemory .actions {
+  gap: 3px;
+  margin-left: -8px;
+}
+.matchMemory .actions .ant-btn {
+  font-size: 13px;
+}
+.matchMemory td strong {
+  font: 600 15px var(--figures);
+  font-variant-numeric: tabular-nums;
+}
+.matchMemory .memoryHint {
+  color: var(--green);
+  font-size: 13px;
+}
+.matchMemory .muted {
+  padding: 50px 22px;
+}
+.matchMemory .muted p {
+  margin-top: 8px;
+}
+.memoryDialog .ant-modal-body {
+  display: grid;
+  gap: 14px;
+  padding: 8px 0 4px;
+  overflow-wrap: anywhere;
+}
+.memoryDialog .ant-modal-body > label {
+  display: grid;
+  gap: 6px;
+}
+.memoryDialog .ant-modal-body p {
+  font-size: 13px;
+}
+.memorySummary {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.memoryBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.memorySources {
+  max-height: min(46vh, 420px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.memorySources input[type="checkbox"] {
+  cursor: pointer;
+}
+.memorySources th,
+.memorySources td {
+  padding: 10px;
+}
+.memorySources th:first-child {
+  width: 42px;
+  text-align: center;
+}
+.memorySources th:nth-child(2) {
+  width: 88px;
+}
+.memorySources th:nth-child(3) {
+  width: 21%;
+}
+.memorySources th:last-child {
+  width: 64px;
+}
+.memorySources tr[aria-selected="true"] td {
+  background: #eff8f2;
+}
+@media (max-width: 1150px) {
+  .matchMemory th,
+  .matchMemory td {
+    padding: 12px 9px;
+  }
+  .matchMemory th:first-child,
+  .matchMemory td:first-child {
+    padding-left: 17px;
+  }
+  .matchMemory th:nth-child(4) {
+    width: 94px;
+  }
+  .matchMemory th:nth-child(5) {
+    width: 82px;
+  }
+  .matchMemory th:last-child {
+    width: 155px;
+  }
+}

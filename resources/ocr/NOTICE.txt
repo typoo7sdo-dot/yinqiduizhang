@@ -1,0 +1,17 @@
+OCR assets for the offline Windows x64 application
+
+det.onnx   ch_PP-OCRv4_det_infer.onnx
+rec.onnx   ch_PP-OCRv4_rec_infer.onnx (includes character dictionary)
+cls.onnx   ch_ppocr_mobile_v2.0_cls_infer.onnx
+
+The above are unmodified PaddleOCR model files distributed by RapidOCR
+in rapidocr-onnxruntime 1.4.4 (Apache License 2.0, see LICENSE-APACHE.txt).
+Only their filenames were shortened.
+https://github.com/PaddlePaddle/PaddleOCR
+https://github.com/RapidAI/RapidOCR
+https://pypi.org/project/rapidocr-onnxruntime/1.4.4/
+
+onnxruntime.dll and onnxruntime_providers_shared.dll
+Microsoft ONNX Runtime 1.24.4, Windows AMD64 CPU
+See LICENSE-ORT.txt and ThirdPartyNotices-ORT.txt for the license and notices.
+https://pypi.org/project/onnxruntime/1.24.4/

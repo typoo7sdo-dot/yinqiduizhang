@@ -1,0 +1,47 @@
+#![cfg_attr(
+    all(not(debug_assertions), feature = "desktop"),
+    windows_subsystem = "windows"
+)]
+mod bank;
+mod duplicates;
+mod engine;
+mod export;
+mod forms;
+mod intake;
+mod manual;
+mod matching;
+mod memory;
+mod model;
+mod monthly;
+mod ocr;
+mod pairing;
+mod pdf;
+mod project;
+mod projects;
+#[cfg(test)]
+mod regression;
+mod report;
+mod scope;
+mod storage;
+mod tracking;
+mod workspace;
+pub use model::*;
+use std::path::PathBuf;
+#[cfg(feature = "desktop")]
+mod desktop;
+fn main() {
+    let mut args = std::env::args_os().skip(1);
+    match args.next().and_then(|v| v.into_string().ok()).as_deref() {
+        Some("--worker") => engine::worker(),
+        #[cfg(not(feature = "desktop"))]
+        Some("--audit") => {
+            let dir = PathBuf::from(args.next().expect("project directory"));
+            let m = args.next().unwrap().into_string().unwrap();
+            engine::audit(&dir, &m).unwrap();
+        }
+        _ => {
+            #[cfg(feature = "desktop")]
+            desktop::run();
+        }
+    }
+}
