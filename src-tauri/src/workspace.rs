@@ -1,6 +1,6 @@
 //! A completed monthly task is the only input to both the workspace and its
 //! two reports. Neither the screen filters nor client-side totals drive an export.
-mod output;
+pub(crate) mod output;
 mod review;
 pub use output::export_archive;
 

@@ -1,0 +1,383 @@
+import { useState } from "react";
+import { App, Button, Checkbox, Input, Modal, Select } from "antd";
+import { AlertCircle, ArrowRight, CircleMinus, RotateCcw } from "lucide-react";
+import {
+  type Account,
+  type EditFields,
+  type Entry,
+  type Snapshot,
+  readAmount,
+  balanceText,
+  hintText,
+  labelPage,
+  status,
+} from "./model";
+import type { Desk } from "./use-desk";
+import { Preview } from "./preview";
+import { useRecordAction } from "./ledger";
+
+type Props = {
+  data: Snapshot;
+  desk: Desk;
+  row: Entry;
+  append: boolean;
+  close: () => void;
+  next: (r: Entry) => void;
+};
+
+function options(a: Account) {
+  return [a.account, a.bank, a.currency, a.note].filter(Boolean).join(" · ");
+}
+
+export function Review({ data, desk, row, append, close, next }: Props) {
+  const { message, modal } = App.useApp();
+  const initial: EditFields = {
+    account: append ? "" : row.account,
+    balance: append ? "" : row.balance,
+    date: append ? "" : row.date,
+    bank: row.bank,
+    currency: row.currency,
+  };
+  const [draft, change] = useState(initial);
+  const [page, go] = useState(row.page || 1);
+  const originalRemember =
+    !!row.format && !!row.raw_account && row.status !== "confirmed";
+  const [remember, setRemember] = useState(originalRemember);
+  const edited =
+    JSON.stringify(draft) !== JSON.stringify(initial) ||
+    remember !== originalRemember;
+  const excluded = row.status === "excluded";
+  const busy = !!desk.busy;
+  const action = useRecordAction(desk, data);
+  const hasNext =
+    !append &&
+    status(row) === "pending" &&
+    data.rows.some((r) => r.id !== row.id && status(r) === "pending");
+  const issues = append ? [] : [row.conflict, ...row.issues].filter(Boolean);
+  const known = (id: string) => data.accounts.find((a) => a.id === id);
+  function select(a?: Account) {
+    if (a)
+      change({
+        ...draft,
+        account: a.account,
+        bank: a.bank || draft.bank,
+        currency: a.currency || draft.currency,
+      });
+  }
+  async function abandon() {
+    if (busy) return;
+    if (
+      edited &&
+      !(await modal.confirm({
+        title: "放弃本次修改？",
+        content: "所填内容尚未保存。",
+        okText: "放弃修改",
+        cancelText: "继续编辑",
+      }))
+    )
+      return;
+    close();
+  }
+  async function save(advance: boolean) {
+    if (excluded || busy) return;
+    const balance = readAmount(draft.balance);
+    if (!draft.account.trim() || !balance || !draft.date) {
+      void message.warning(
+        "请填写完整账号、有效余额和对账单日期。负数请保留负号。",
+      );
+      return;
+    }
+    const fields = {
+      ...draft,
+      balance,
+      account: draft.account.trim(),
+      bank: draft.bank.trim(),
+      currency: draft.currency.trim().toUpperCase(),
+    };
+    const result = await desk.apply(
+      append
+        ? { action: "append", id: row.id, page, ...fields }
+        : { action: "review", id: row.id, remember, ...fields },
+    );
+    if (!result) return;
+    const i = result.rows.findIndex((r) => r.id === row.id);
+    const updated = append ? result.rows.at(-1) : result.rows[i];
+    const toReview = [
+      ...result.rows.slice(i + 1),
+      ...result.rows.slice(0, i),
+    ].find((r) => status(r) === "pending");
+    if (updated?.conflict) void message.warning("已保存。" + updated.conflict);
+    else
+      void message.success(
+        append ? "已补录一条记录" : remember ? "已确认并记住格式" : "已确认",
+      );
+    if (advance && toReview) next(toReview);
+    else close();
+  }
+  return (
+    <Modal
+      open
+      width="min(1460px, 96vw)"
+      centered
+      className="review-dialog"
+      closable={!busy}
+      keyboard={!busy}
+      onCancel={abandon}
+      maskClosable={false}
+      footer={null}
+      title={
+        <div className="line">
+          <span>
+            {append ? "补录同份原件" : excluded ? "已排除记录" : "核对原件"}
+          </span>
+          <span className="small muted">
+            {append
+              ? labelPage({ ...row, page, end_page: page })
+              : labelPage(row)}
+          </span>
+        </div>
+      }
+    >
+      <div className="review-grid">
+        <Preview row={row} page={page} go={go} />
+        <form
+          className="review-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save(false);
+          }}
+        >
+          <div className="review-body">
+            <div className="split">
+              <b>{append ? "新增一条记录" : "提取结果"}</b>
+              <span className="truncate muted small" title={row.format_name}>
+                {row.format_name}
+              </span>
+            </div>
+            {append && (
+              <div className="attention">
+                补录记录与左侧当前页关联，不会改变原记录。
+              </div>
+            )}
+            {!!issues.length && (
+              <div className="attention line">
+                <AlertCircle size={16} />
+                <div className="break">
+                  {issues.map((issue, i) => (
+                    <div key={i}>{issue}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <label htmlFor="row-account">账号</label>
+            <div className="pick-account">
+              <Input
+                id="row-account"
+                placeholder="输入完整银行账号"
+                value={draft.account}
+                disabled={excluded}
+                autoComplete="off"
+                required
+                onChange={(e) => change({ ...draft, account: e.target.value })}
+              />
+              {!!data.accounts.length && !excluded && (
+                <Select
+                  className="pick-known"
+                  aria-label="从账号簿选择"
+                  showSearch
+                  optionFilterProp="label"
+                  value={null}
+                  placeholder="账号簿"
+                  popupMatchSelectWidth={344}
+                  options={data.accounts.map((a) => ({
+                    value: a.id,
+                    label: options(a),
+                  }))}
+                  onChange={(id: string) => select(known(id))}
+                />
+              )}
+            </div>
+            {!append && !excluded && (
+              <>
+                {row.raw_account && row.raw_account !== draft.account && (
+                  <button
+                    type="button"
+                    className="raw-account break"
+                    onClick={() =>
+                      change({ ...draft, account: row.raw_account })
+                    }
+                  >
+                    使用原件账号 {row.raw_account}
+                  </button>
+                )}
+                {hintText(row.hint) && <small>{hintText(row.hint)}</small>}
+                {!!row.suggested.length && (
+                  <div className="candidate-line">
+                    <span>建议账号</span>
+                    {row.suggested.map((id) => {
+                      const a = known(id);
+                      return (
+                        a && (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => select(a)}
+                          >
+                            {options(a)}
+                          </button>
+                        )
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+            <div className="values">
+              <div>
+                <label htmlFor="row-balance">余额</label>
+                <Input
+                  id="row-balance"
+                  placeholder="保留负号和小数"
+                  autoComplete="off"
+                  required
+                  value={draft.balance}
+                  disabled={excluded}
+                  onChange={(e) =>
+                    change({ ...draft, balance: e.target.value })
+                  }
+                />
+              </div>
+              <div>
+                <label htmlFor="row-date">日期</label>
+                <Input
+                  id="row-date"
+                  type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                  value={draft.date}
+                  required
+                  disabled={excluded}
+                  onChange={(e) => change({ ...draft, date: e.target.value })}
+                />
+              </div>
+            </div>
+            {!append && !excluded && !!row.candidates.length && (
+              <div className="candidate-line">
+                <span>候选余额</span>
+                {row.candidates.map((v, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => change({ ...draft, balance: v })}
+                  >
+                    {balanceText(v)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="field-pair">
+              <div>
+                <label htmlFor="row-bank">
+                  银行 <span>选填</span>
+                </label>
+                <Input
+                  id="row-bank"
+                  value={draft.bank}
+                  disabled={excluded}
+                  onChange={(e) => change({ ...draft, bank: e.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="row-currency">
+                  币种 <span>选填</span>
+                </label>
+                <Input
+                  id="row-currency"
+                  pattern="[A-Za-z]{3}"
+                  placeholder="如 USD"
+                  value={draft.currency}
+                  maxLength={3}
+                  disabled={excluded}
+                  onChange={(e) =>
+                    change({ ...draft, currency: e.target.value.toUpperCase() })
+                  }
+                />
+              </div>
+            </div>
+            {!append && !excluded && row.format && (
+              <div className="remember">
+                <Checkbox
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                >
+                  记住此格式与账号的对应关系
+                </Checkbox>
+                <small>
+                  {row.raw_account
+                    ? "保存到账号簿，仅记住账号，不沿用余额和日期。"
+                    : "未读到完整账号。下次若无法唯一匹配，只给出候选，余额仍须核实。"}
+                </small>
+              </div>
+            )}
+            {!append && row.evidence.length > 0 && (
+              <details className="evidence">
+                <summary>识别原文</summary>
+                {row.evidence.map((line, i) => (
+                  <div className="break" key={i}>
+                    {line}
+                  </div>
+                ))}
+              </details>
+            )}
+          </div>
+          <div className="split review-footer">
+            {append ? (
+              <Button type="text" disabled={busy} onClick={abandon}>
+                取消
+              </Button>
+            ) : (
+              <Button
+                type="text"
+                icon={
+                  excluded ? <RotateCcw size={15} /> : <CircleMinus size={15} />
+                }
+                disabled={busy}
+                onClick={async () => {
+                  if (await action(excluded ? "restore" : "exclude", row))
+                    close();
+                }}
+              >
+                {excluded ? "恢复记录" : "排除此条"}
+              </Button>
+            )}
+            {excluded ? (
+              <Button onClick={close} type="primary">
+                关闭
+              </Button>
+            ) : (
+              <div className="actions">
+                <Button
+                  htmlType="submit"
+                  type={hasNext ? "default" : "primary"}
+                  disabled={busy}
+                >
+                  {append ? "确认补录" : "保存确认"}
+                </Button>
+                {hasNext && (
+                  <Button
+                    type="primary"
+                    loading={busy}
+                    onClick={() => save(true)}
+                  >
+                    确认并下一条
+                    <ArrowRight size={14} />
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </form>
+      </div>
+    </Modal>
+  );
+}

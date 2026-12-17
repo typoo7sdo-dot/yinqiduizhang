@@ -7,7 +7,10 @@
     "dev": "vite --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
-    "dist:win": "tauri build --bundles nsis"
+    "dist:win": "tauri build --bundles nsis",
+    "build:lite": "tsc --noEmit -p lite && vite build lite --outDir ../.build/lite-dist --emptyOutDir",
+    "dev:lite": "tauri dev --features lite --config src-tauri/tauri.lite.conf.json",
+    "dist:lite": "node scripts/build-lite.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

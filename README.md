@@ -6,6 +6,12 @@
 
 [技术文档](docs/技术文档.md) · [系统架构图](docs/系统架构图.svg) · [数据与接口参考](docs/数据与接口参考.md) · [AGENTS.md](AGENTS.md)
 
+## 对账单助手 · 轻量版 0.1.0
+
+单独启动，只处理银行对账单，输出「账号、余额、日期」三列。支持账号簿、版式与账号对应关系、扫描件复核和批量导入。与完整版使用不同的应用标识、工作目录和命令入口。详见[轻量版使用说明](docs/轻量版使用说明.md)。
+
+Windows 下运行 `npm run dev:lite` 调试，`npm run dist:lite` 生成免安装版，额外传入 `-- --installer` 可生成 NSIS 离线安装包。轻量版构建使用独立的 `.build/lite-target`，界面位于 `lite/`，Rust 核心位于 `src-tauri/src/lite/`。运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --features lite lite::` 验证提取、记忆和导出。界面测试运行 `npm run build:lite` 后再运行 `node scripts/lite-smoke.mjs`。
+
 ## Windows 离线使用
 
 在本地交付目录中选用一个 Windows 10 / 11 x64 程序包。已有项目请先关闭旧版，备份完整项目文件夹，再用新版「打开项目」选择原项目根目录。

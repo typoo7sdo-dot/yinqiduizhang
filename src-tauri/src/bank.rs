@@ -21,7 +21,7 @@ fn unique<T: PartialEq>(values: &mut Vec<T>, value: T) {
 
 mod ecobank;
 
-fn normalize(s: &str) -> String {
+pub(crate) fn normalize(s: &str) -> String {
     // Recover French group separators inside a column before collapsing inter-column gaps.
     let s = if s.contains("    ") && s.as_bytes().iter().any(u8::is_ascii_digit) {
         s.split("    ")
@@ -136,7 +136,7 @@ fn identify(text: &str) -> &'static str {
     ""
 }
 
-fn account(line: &str) -> Option<String> {
+pub(crate) fn account(line: &str) -> Option<String> {
     if let Some(caps) = re!(r"^GN\d{3} \d{3} (\d{7,18}) \d{2}$").captures(line) {
         return Some(caps[1].to_owned());
     }
@@ -149,7 +149,7 @@ fn account(line: &str) -> Option<String> {
     (raw.len() >= 5 && raw.len() <= 46).then(|| raw.to_owned())
 }
 
-fn currency(line: &str) -> Option<&str> {
+pub(crate) fn currency(line: &str) -> Option<&str> {
     if let Some(m) =
         re!(r"\b(?:NGN|GHS|USD|XOF|GNF|EUR|GBP|CNY|XAF|SLL|SLE|CAD|CHF|ZAR)\b").find(line)
     {
@@ -177,13 +177,13 @@ fn currency(line: &str) -> Option<&str> {
 }
 
 #[derive(Clone, Copy)]
-struct Date {
-    day: NaiveDate,
-    start: usize,
-    end: usize,
+pub(crate) struct Date {
+    pub(crate) day: NaiveDate,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
-fn dates(line: &str, us: bool) -> Vec<Date> {
+pub(crate) fn dates(line: &str, us: bool) -> Vec<Date> {
     re!(r"(?:[0-9]{4}[-/.年][0-9]{1,2}[-/.月][0-9]{1,2}日?|[0-9]{1,2}(?:[-/.][0-9]{1,2}[-/.]|[-/ .](?:JAN|FEB|F[EÉ]V|MAR|APR|AVR|MAY|MAI|JUN|JUI|JUL|AUG|AO[UÛ]|SEP|OCT|NOV|D[EÉ]C)[A-ZÉÛ]{0,7},?[-/ .]|[A-Z]{3})(?:[0-9]{4}|[0-9]{2}))")
         .find_iter(line)
         .filter_map(|m| {
@@ -261,7 +261,7 @@ fn amount(token: &str) -> Option<Decimal> {
     Decimal::from_str_exact(&value).ok()
 }
 
-fn first_money(s: &str) -> Option<Decimal> {
+pub(crate) fn first_money(s: &str) -> Option<Decimal> {
     let s = s.trim_start_matches([' ', ':', '=', '|']);
     let s = re!(r"^(?:NGN|GHS|USD|XOF|GNF|EUR|GBP|CNY|XAF|SLL|SLE|CAD|CHF|ZAR|₦|\$|€) *")
         .replace(s, "");
@@ -280,7 +280,7 @@ fn first_money(s: &str) -> Option<Decimal> {
     Some(value)
 }
 
-fn last_money(s: &str) -> Option<Decimal> {
+pub(crate) fn last_money(s: &str) -> Option<Decimal> {
     let mut tokens = s.split_whitespace().rev();
     let last = tokens.next()?;
     if last == "DR" || last == "CR" {

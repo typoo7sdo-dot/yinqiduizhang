@@ -10,6 +10,8 @@ mod engine;
 mod export;
 mod forms;
 mod intake;
+#[cfg(feature = "lite")]
+mod lite;
 mod manual;
 mod matching;
 mod memory;
@@ -50,8 +52,10 @@ fn main() {
             engine::audit(&dir, &m).unwrap();
         }
         _ => {
-            #[cfg(feature = "desktop")]
+            #[cfg(all(feature = "desktop", not(feature = "lite")))]
             desktop::run();
+            #[cfg(all(feature = "desktop", feature = "lite"))]
+            desktop::lite_app::run();
         }
     }
 }

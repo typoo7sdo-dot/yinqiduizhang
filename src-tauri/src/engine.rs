@@ -116,6 +116,13 @@ pub fn excel(b: &[u8]) -> Res<Pages> {
         if range.get_size().0.saturating_mul(range.get_size().1) > 2_000_000 {
             return Err("工作表范围过大，请缩小有效区域".into());
         }
+        #[cfg(feature = "lite")]
+        if crate::lite::numeric_account(&range) {
+            out.warnings.push((
+                i + 1,
+                "账号单元格使用数字格式，前导零或长账号末位可能丢失，请对照银行原件确认".into(),
+            ));
+        }
         let mut text = String::new();
         if let Some((r, c)) = range.start() {
             for _ in 0..r.min(1000) {

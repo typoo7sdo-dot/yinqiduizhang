@@ -23,7 +23,7 @@ pub fn export_archive(p: &Project, id: &str, updated: &str, kind: ExportKind) ->
     .ok_or("未能生成 Excel".into())
 }
 
-fn next_name(dir: &Path, name: &str) -> Res<PathBuf> {
+pub(crate) fn next_name(dir: &Path, name: &str) -> Res<PathBuf> {
     project::component(name)?;
     let stem = name.strip_suffix(".xlsx").ok_or("Excel 文件名无效")?;
     let mut version = 0u64;
@@ -51,9 +51,9 @@ fn next_name(dir: &Path, name: &str) -> Res<PathBuf> {
     }))
 }
 
-pub(super) struct Pending(Option<PathBuf>);
+pub(crate) struct Pending(Option<PathBuf>);
 impl Pending {
-    pub(super) fn finish(mut self) {
+    pub(crate) fn finish(mut self) {
         self.0 = None;
     }
 }
@@ -64,7 +64,7 @@ impl Drop for Pending {
         }
     }
 }
-pub(super) fn write_checked(dest: &Path, bytes: &[u8]) -> Res<Pending> {
+pub(crate) fn write_checked(dest: &Path, bytes: &[u8]) -> Res<Pending> {
     let tmp = dest.with_file_name(format!(
         ".export-{}-{}.tmp",
         std::process::id(),

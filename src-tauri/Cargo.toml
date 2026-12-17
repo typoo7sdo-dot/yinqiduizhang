@@ -8,6 +8,7 @@ default-run="bankdesk"
 default= ["desktop"]
 desktop= ["dep:tauri", "dep:tauri-build", "dep:rfd"]
 custom-protocol= ["tauri/custom-protocol"]
+lite = []
 
 [build-dependencies]
 tauri-build= {version="2",optional=true, features = [] }

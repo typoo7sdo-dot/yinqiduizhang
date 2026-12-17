@@ -1,5 +1,7 @@
 mod documents;
 mod incoming;
+#[cfg(feature = "lite")]
+pub mod lite_app;
 mod projects_api;
 use crate::{
     engine::{self, err, Pages, Res},
@@ -401,6 +403,7 @@ fn supplement(
     p.db()?.supplement(&id, &updated, &record, values)
 }
 
+#[cfg(not(feature = "lite"))]
 pub fn run() {
     tauri::Builder::default()
         .manage(Projects::default())

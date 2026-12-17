@@ -1,0 +1,24 @@
+{
+  "productName": "对账单助手",
+  "mainBinaryName": "bankdesk-lite",
+  "version": "0.1.0",
+  "identifier": "local.bankdesk.statements",
+  "build": {
+    "beforeDevCommand": "npx vite lite --port 1421 --strictPort",
+    "devUrl": "http://localhost:1421",
+    "beforeBuildCommand": "npm run build:lite",
+    "frontendDist": "../.build/lite-dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "对账单助手 · 轻量版",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 1060,
+        "minHeight": 650,
+        "center": true
+      }
+    ]
+  }
+}
