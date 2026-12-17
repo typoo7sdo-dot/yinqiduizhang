@@ -54,8 +54,8 @@ function syntheticDesk() {
   ];
   for (const a of accounts)
     Object.assign(a, {
-      company: a.id === "C" ? "" : "示例有限公司",
-      short_name: a.id === "C" ? "" : "示例",
+      company: ["C", "G"].includes(a.id) ? "" : "示例有限公司",
+      short_name: ["C", "G"].includes(a.id) ? "" : "示例",
       closed: false,
       first_month: "2026-10",
       last_month: a.id === "G" ? "2026-10" : "2026-11",
@@ -156,6 +156,8 @@ function syntheticDesk() {
         raw_account: "001-234-560-007",
         format: "summary",
         account_issue: "账号不完整",
+        company: "示例公司",
+        suggested: ["A"],
         folder_hint: "示例分公司",
         format_name: "月度账户对账单",
         candidates: ["9043.50"],
@@ -252,8 +254,8 @@ function syntheticDesk() {
       });
       accounts.push({
         id: "D",
-        company: "",
-        short_name: "",
+        company: "示例公司",
+        short_name: "西区",
         closed: false,
         source: "自动识别",
         first_month: "2026-11",
@@ -497,7 +499,7 @@ try {
     await button("打开项目").waitFor();
   };
   await button("新建项目").waitFor();
-  await page.getByText("v0.3.0", { exact: true }).waitFor();
+  await page.getByText("v0.3.1", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button").count(), 2 + home.recent.length);
   assert.deepEqual(
     calls.map(({ cmd }) => cmd),
@@ -565,13 +567,16 @@ try {
   assert.equal(callsFor("lite_read").length, 6);
   assert.deepEqual(
     (await table.locator("thead th").allTextContents()).slice(0, 4),
-    ["开户行", "账号", "余额", "日期"],
+    ["开户行 / 开户单位", "账号 / 币种", "余额", "日期"],
   );
   assert.equal(
     await records.filter({ hasText: "Ecobank · 账户汇总.pdf" }).count(),
     2,
   );
   await table.getByText("275,130.20", { exact: true }).waitFor();
+  const secondAccount = records.filter({ hasText: "001234560002" });
+  await secondAccount.getByText("示例有限公司", { exact: true }).waitFor();
+  await secondAccount.getByText("GHS", { exact: true }).waitFor();
   await table.getByText("-350.00", { exact: true }).waitFor();
   await capture("table");
   await page.setViewportSize({ width: 1060, height: 650 });
@@ -620,6 +625,10 @@ try {
   await click("账户台账");
   await click(/^待确认账户/, dialog);
   await dialog.getByText("账号不完整").waitFor();
+  assert.match(
+    await dialog.locator(".account-context").innerText(),
+    /示例公司.*USD/,
+  );
   await click("核对原件", dialog);
   await field("原件内容", dialog)
     .getByText(/期末余额\s+9,043\.50/)
@@ -627,6 +636,10 @@ try {
   await click("放大原件", dialog);
   await click("125%", dialog);
   await capture("review");
+  const identity = dialog.locator(".review-identity");
+  const suggestion = dialog.locator(".suggested-accounts button").first();
+  assert.match(await identity.innerText(), /示例公司[\s\S]*USD/);
+  assert.match(await suggestion.innerText(), /示例有限公司[\s\S]*USD/);
   await field("开户行", dialog).fill("示例银行西区");
   await field("账号", dialog).fill(localNumber);
   await click(/^9,043\.50$/, dialog);
@@ -699,6 +712,10 @@ try {
   await capture("accounts");
   await click(/^格式记忆/, dialog);
   await dialog.getByText("001-234-560-007", { exact: true }).waitFor();
+  assert.match(
+    await dialog.locator(".account-context").first().innerText(),
+    /示例有限公司.*USD/,
+  );
   await field("搜索账号信息", dialog).fill(localNumber);
   await click("删除记忆", dialog);
   await click("确认删除");
@@ -724,11 +741,40 @@ try {
   await query.fill(localNumber);
   await expectRows(1);
   await click("查看", records.first());
+  const balanceBefore = await field("余额", dialog).inputValue();
+  const dateBefore = await field("日期", dialog).inputValue();
+  await page.setViewportSize({ width: 1060, height: 650 });
+  await dialog.locator(".pick-known").click();
+  const choice = page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "001234560002" });
+  await choice.waitFor();
+  assert.match(await choice.innerText(), /示例有限公司[\s\S]*GHS/);
+  assert(
+    await choice
+      .locator(".account-choice")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  );
+  await capture("picker");
+  await choice.click();
+  assert.match(await identity.innerText(), /示例有限公司[\s\S]*GHS/);
+  assert.equal(await field("余额", dialog).inputValue(), balanceBefore);
+  assert.equal(await field("日期", dialog).inputValue(), dateBefore);
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await dialog.locator(".pick-known").click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "001234560011" })
+    .click();
+  assert.match(await identity.innerText(), /待补单位[\s\S]*NGN/);
+  assert.doesNotMatch(await identity.innerText(), /示例有限公司/);
   await dialog.locator(".pick-known").click();
   await page
     .locator(".ant-select-item-option-content")
     .filter({ hasText: localNumber })
     .click();
+  assert.match(await identity.innerText(), /示例公司（西区）[\s\S]*USD/);
+  await capture("linked");
   await click("保存确认", dialog);
   await noDialog();
   await query.fill("");

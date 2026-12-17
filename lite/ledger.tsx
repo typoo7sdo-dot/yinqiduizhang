@@ -420,8 +420,8 @@ export function Ledger({ data, desk, open }: GridProps) {
               <thead>
                 <tr>
                   {[
-                    "开户行",
-                    "账号",
+                    "开户行 / 开户单位",
+                    "账号 / 币种",
                     "余额",
                     "日期",
                     "来源",
@@ -445,19 +445,23 @@ export function Ledger({ data, desk, open }: GridProps) {
                           <span className="missing">待补开户行</span>
                         ))}
                       <small
-                        className="truncate"
-                        title={accounts.get(r.matched)?.company || r.company}
+                        className="break"
+                        title={accounts.get(r.matched)?.short_name || undefined}
                       >
-                        {accounts.get(r.matched)?.short_name ||
-                          accounts.get(r.matched)?.company ||
-                          r.company}
+                        {accounts.get(r.matched)?.company ||
+                          r.company ||
+                          "待补单位"}
                       </small>
                     </td>
                     <td>
                       <div className="acct-cell wrap-num">
                         {r.account || <span className="missing">待补账号</span>}
                       </div>
-                      {r.currency && <small>{r.currency}</small>}
+                      <small>
+                        {r.currency ||
+                          accounts.get(r.matched)?.currency ||
+                          "待补币种"}
+                      </small>
                     </td>
                     <td className="amount-cell wrap-num">
                       {r.balance ? (

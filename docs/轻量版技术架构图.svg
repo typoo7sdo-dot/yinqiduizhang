@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1090" viewBox="0 0 1600 1090" role="img" aria-labelledby="lite-title lite-desc" lang="zh-CN">
-<title id="lite-title">对账单助手 · 轻量版 0.3.0 技术架构图</title>
+<title id="lite-title">对账单助手 · 轻量版 0.3.1 技术架构图</title>
 <desc id="lite-desc">React 界面调用十四个 Tauri 命令。Rust 主进程管理项目、月份和导入，识别子进程用 PDFium、本地 OCR 或 Calamine 返回页文本。主进程提取字段、匹配台账、核对收件、复核并导出。原件、SQLite 数据库、导出和备份均保存在当前项目。</desc>
 <defs>
 <style>
@@ -29,7 +29,7 @@
 <g transform="translate(54 38)"><rect width="48" height="48" rx="12" fill="#065d4d"/><path d="M8 17 24 9 40 17 24 25Z" fill="#c9f58c"/><path d="m9 24 15 8 15-8m-30 7 15 8 15-8" fill="none" stroke="white" stroke-width="2.5"/></g>
 <text x="120" y="70" class="brand">对账单助手　/　轻量版</text>
 <text x="54" y="137" class="title">技术架构与数据流</text>
-<text x="1546" y="68" text-anchor="end" class="code">v0.3.0　 /　 Windows x64</text>
+<text x="1546" y="68" text-anchor="end" class="code">v0.3.1　 /　 Windows x64</text>
 <text x="1546" y="127" text-anchor="end" class="small">账户台账跨月共享，按月核对收件、台账导入、复核与导出。</text>
 <path class="sep" d="M54 167H1546"/>
 <g transform="translate(54 225)"><text class="tag">01</text><text y="39" class="label">桌面界面</text><text y="73" class="code">React 19</text></g>
@@ -39,7 +39,7 @@
 <rect x="260" y="197" width="1286" height="111" rx="16" class="panel"/>
 <g transform="translate(292 224)"><path class="ico" d="M1 6h12l4 5h16v18H1Zm0 10h32"/><text x="52" y="15" class="label">项目与月份</text><text x="52" y="53" class="small">新建、打开、切换</text></g>
 <g transform="translate(611 224)"><path class="sep" d="M-35 -4v65"/><path class="ico" d="M4 6H1v8M1 23v7h7m18 0h7v-7m0-9V6h-7M6 18h22M9 11h14m-14 14h10"/><text x="52" y="15" class="label">导入与扫描</text><text x="52" y="53" class="small">选择文件或文件夹</text></g>
-<g transform="translate(930 224)"><path class="sep" d="M-35 -4v65"/><path class="ico" d="M1 3h23v14M1 3v26h14M7 10h11M7 16h6M7 22h4M31 23a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 5 5"/><text x="52" y="15" class="label">原件复核</text><text x="52" y="53" class="small">对照原文与候选值</text></g>
+<g transform="translate(930 224)"><path class="sep" d="M-35 -4v65"/><path class="ico" d="M1 3h23v14M1 3v26h14M7 10h11M7 16h6M7 22h4M31 23a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 5 5"/><text x="52" y="15" class="label">原件复核</text><text x="52" y="53" class="small">核对开户单位与币种</text></g>
 <g transform="translate(1249 224)"><path class="sep" d="M-35 -4v65"/><path class="ico" d="M3 5h28v25H3Zm0 7h28M8 24h6m6 0h4"/><text x="52" y="15" class="label">账户台账</text><text x="52" y="53" class="small">单位、状态、记忆</text></g>
 <path class="arrow" d="M478 313v54"/><text x="498" y="348" class="small">invoke 调用</text>
 <path class="arrow" d="M1141 367v-54"/><text x="1164" y="348" class="small">快照、预览、导出结果</text>

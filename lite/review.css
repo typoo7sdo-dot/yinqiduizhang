@@ -131,6 +131,70 @@
 .pick-known .ant-select-selection-placeholder {
   color: var(--green);
 }
+.account-choice,
+.review-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 3px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.account-choice {
+  padding-block: 3px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.choice-company,
+.review-identity strong {
+  font-weight: 600;
+}
+.choice-currency {
+  border-radius: 4px;
+  padding: 1px 6px;
+  color: var(--green);
+  background: var(--tint);
+  font-size: 12px;
+  font-weight: 600;
+}
+.choice-identity {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+.choice-identity b {
+  font-family: var(--digits);
+}
+.choice-note {
+  color: var(--muted);
+}
+.review-identity {
+  background: var(--paper);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-top: 8px;
+}
+.review-identity span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+.review-identity strong {
+  color: var(--green);
+}
+.review-identity > div:last-child {
+  min-width: 52px;
+}
+.candidate-line.suggested-accounts button {
+  width: 100%;
+  padding: 4px 10px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+}
+.candidate-line.suggested-accounts button:hover {
+  background: var(--tint);
+  border-color: var(--green);
+}
 .raw-account {
   display: block;
   text-align: left;

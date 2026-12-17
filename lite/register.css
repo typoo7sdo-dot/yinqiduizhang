@@ -128,6 +128,11 @@
 .register .catalog-list {
   padding-inline: 16px;
 }
+.account-context {
+  font-size: 13px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
 .register .catalog-row + .no-rows {
   display: none;
 }

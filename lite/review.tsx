@@ -26,18 +26,35 @@ type Props = {
   next: (r: Entry) => void;
 };
 
-function options(a: Account) {
+function searchLabel(a: Account) {
   return [
     a.closed && "已销户",
     a.account,
     a.bank,
-    a.currency,
+    a.currency || "待补币种",
     a.short_name,
-    a.company,
+    a.company || "待补单位",
     a.note,
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function AccountChoice({ account: a }: { account: Account }) {
+  return (
+    <span className="account-choice">
+      <span className="choice-company">
+        {a.closed && <span className="negative">已销户 · </span>}
+        {a.company || "待补单位"}
+        {a.short_name && a.short_name !== a.company && `（${a.short_name}）`}
+      </span>
+      <span className="choice-currency">{a.currency || "待补币种"}</span>
+      <span className="choice-identity">
+        <b>{a.account}</b> · {a.bank || "待补开户行"}
+        {a.note && <span className="choice-note"> · {a.note}</span>}
+      </span>
+    </span>
+  );
 }
 
 export function Review({ data, desk, row, append, close, next }: Props) {
@@ -53,6 +70,13 @@ export function Review({ data, desk, row, append, close, next }: Props) {
   const initialId = append ? "" : row.matched;
   const [accountId, link] = useState(initialId);
   const selected = data.accounts.find((a) => a.id === accountId);
+  // A previously matched row may already contain the ledger's company name.
+  // Clear that label when the user edits the identity or adds a different row.
+  const company = selected
+    ? selected.company
+    : !append && !row.matched && draft.account === row.account
+      ? row.company
+      : "";
   function changeIdentity(value: EditFields) {
     change(value);
     link("");
@@ -299,31 +323,43 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   optionFilterProp="label"
                   value={null}
                   placeholder="选台账账户"
-                  popupMatchSelectWidth={344}
+                  popupMatchSelectWidth={412}
+                  placement="bottomRight"
                   options={data.accounts.map((a) => ({
                     value: a.id,
-                    label: options(a),
+                    label: searchLabel(a),
+                    account: a,
                   }))}
+                  optionRender={({ data }) => (
+                    <AccountChoice account={data.account} />
+                  )}
                   onChange={(id: string) => select(known(id))}
                 />
               )}
             </div>
-            {selected ? (
-              <small className="break">
-                关联台账 ·{" "}
-                {selected.company || selected.short_name || "待补单位"}
-                {selected.closed && (
-                  <span className="negative">
-                    {" "}
-                    · 已销户，请核实是否为历史对账单。
-                  </span>
-                )}
+            <div className="review-identity" aria-live="polite">
+              <div>
+                <span>开户单位{selected && " · 关联台账"}</span>
+                <strong>
+                  {company || "待补单位"}
+                  {selected?.short_name &&
+                    selected.short_name !== company &&
+                    `（${selected.short_name}）`}
+                </strong>
+              </div>
+              <div>
+                <span>币种</span>
+                <strong>
+                  {selected
+                    ? selected.currency || "待补币种"
+                    : draft.currency || "待补币种"}
+                </strong>
+              </div>
+            </div>
+            {selected?.closed && (
+              <small className="negative">
+                已销户，请核实是否为历史对账单。
               </small>
-            ) : (
-              !append &&
-              row.company && (
-                <small className="break">原件户名 · {row.company}</small>
-              )
             )}
             {!append && !excluded && (
               <>
@@ -340,7 +376,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 )}
                 {hintText(row.hint) && <small>{hintText(row.hint)}</small>}
                 {!!row.suggested.length && (
-                  <div className="candidate-line">
+                  <div className="candidate-line suggested-accounts">
                     <span>建议账号</span>
                     {row.suggested.map((id) => {
                       const a = known(id);
@@ -351,7 +387,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                             type="button"
                             onClick={() => select(a)}
                           >
-                            {options(a)}
+                            <AccountChoice account={a} />
                           </button>
                         )
                       );

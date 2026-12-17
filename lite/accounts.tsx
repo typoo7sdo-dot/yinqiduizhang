@@ -292,7 +292,7 @@ export function Accounts({ data, desk, close, review }: Props) {
               value={query}
               ref={searchRef}
               aria-label="搜索账号信息"
-              placeholder="搜索账号、银行或来源"
+              placeholder="搜索单位、币种、账号或来源"
               onChange={(e) => search(e.target.value)}
             />
           </div>
@@ -319,12 +319,14 @@ export function Accounts({ data, desk, close, review }: Props) {
                             monthLabel(r.period),
                             r.bank,
                             r.account || r.raw_account || "未识别账号",
-                            r.currency,
-                            r.company,
                           ]
                             .filter(Boolean)
                             .join(" · ")}
                         </b>
+                        <div className="account-context">
+                          开户单位　{r.company || "待补单位"}　·　币种　
+                          {r.currency || "待补币种"}
+                        </div>
                         <small>
                           {r.file} · {labelPage(r)}
                           {r.folder_hint && " · 文件夹 " + r.folder_hint}
@@ -348,43 +350,57 @@ export function Accounts({ data, desk, close, review }: Props) {
                       hintText(r.hint),
                       lookup.get(r.account_id)?.account || "",
                       lookup.get(r.account_id)?.bank || "",
+                      lookup.get(r.account_id)?.company || "",
+                      lookup.get(r.account_id)?.short_name || "",
+                      lookup.get(r.account_id)?.currency || "",
                     ),
                   )
-                  .map((r) => (
-                    <div className="catalog-row" key={r.id}>
-                      <Link2 size={18} className="muted" />
-                      <div className="catalog-item">
-                        <div className="line break">
-                          <strong>{r.format_name || "对账单格式"}</strong>
-                          <span className="muted small">
-                            {[r.bank, r.currency].filter(Boolean).join(" · ")}
-                          </span>
+                  .map((r) => {
+                    const account = lookup.get(r.account_id);
+                    return (
+                      <div className="catalog-row" key={r.id}>
+                        <Link2 size={18} className="muted" />
+                        <div className="catalog-item">
+                          <div className="line break">
+                            <strong>{r.format_name || "对账单格式"}</strong>
+                            <span className="muted small">
+                              {[r.bank, r.currency].filter(Boolean).join(" · ")}
+                            </span>
+                          </div>
+                          <div className="memory-map">
+                            <span>{r.raw_account || "原件未列完整账号"}</span>
+                            <ChevronRight size={16} />
+                            <b>
+                              {[account?.bank, account?.account]
+                                .filter(Boolean)
+                                .join(" · ") || "账户已移除"}
+                            </b>
+                          </div>
+                          {account && (
+                            <div className="account-context">
+                              开户单位　{account.company || "待补单位"}
+                              {account.short_name &&
+                                account.short_name !== account.company &&
+                                `（${account.short_name}）`}
+                              　·　币种　{account.currency || "待补币种"}
+                            </div>
+                          )}
+                          {hintText(r.hint) && (
+                            <small>{hintText(r.hint)}</small>
+                          )}
                         </div>
-                        <div className="memory-map">
-                          <span>{r.raw_account || "原件未列完整账号"}</span>
-                          <ChevronRight size={16} />
-                          <b>
-                            {[
-                              lookup.get(r.account_id)?.bank,
-                              lookup.get(r.account_id)?.account,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || "账户已移除"}
-                          </b>
-                        </div>
-                        {hintText(r.hint) && <small>{hintText(r.hint)}</small>}
+                        <Button
+                          type="text"
+                          danger
+                          disabled={busy}
+                          onClick={() => forget(r)}
+                          icon={<Trash2 size={15} />}
+                        >
+                          删除记忆
+                        </Button>
                       </div>
-                      <Button
-                        type="text"
-                        danger
-                        disabled={busy}
-                        onClick={() => forget(r)}
-                        icon={<Trash2 size={15} />}
-                      >
-                        删除记忆
-                      </Button>
-                    </div>
-                  ))}
+                    );
+                  })}
             <div className="no-rows">
               {query
                 ? "没有找到匹配项"
