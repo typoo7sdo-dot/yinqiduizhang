@@ -178,6 +178,7 @@ fn read(texts: &[String], offset: usize, excel: bool) -> Vec<Row> {
             }
         }
         let mut row = convert(record, &lines, local, excel);
+        reading::holder(&texts[row.page - 1..row.end_page], &mut row);
         if excel {
             let sheet = format!("工作表 {}", offset + 1);
             for line in &mut row.evidence {

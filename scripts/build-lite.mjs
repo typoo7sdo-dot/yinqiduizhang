@@ -67,6 +67,8 @@ for (const term of [
   "lite_backup",
   "lite_snapshot",
   "lite_action",
+  "lite_register_preview",
+  "lite_register_commit",
   "lite_export",
   ...readdirSync(".build/lite-dist/assets"),
 ]) {

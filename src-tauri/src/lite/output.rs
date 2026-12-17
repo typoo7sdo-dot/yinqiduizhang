@@ -1,12 +1,19 @@
 //! Lite exports only the approved rows, in the order supplied by the caller.
-use super::Row;
+use super::{Account, Row};
 use crate::{engine::Res, export::needs_text, matching::amount};
 use chrono::NaiveDate;
-use rust_xlsxwriter::{ExcelDateTime, Format, FormatAlign, Workbook, XlsxError};
+use rust_xlsxwriter::{ExcelDateTime, Format, FormatAlign, Workbook, Worksheet, XlsxError};
+use std::collections::HashMap;
 
 const SHEET: &str = "银行对账单";
 
 pub(super) fn workbook(rows: &[&Row]) -> Res<Vec<u8>> {
+    statement(rows, None)
+}
+
+// The optional six-column report must use exactly the same date, amount and
+// text-account checks as the original four-column export.
+pub(super) fn statement(rows: &[&Row], details: Option<&[Account]>) -> Res<Vec<u8>> {
     if rows.is_empty() {
         return Err("暂无可导出的对账单记录".into());
     }
@@ -57,6 +64,7 @@ pub(super) fn workbook(rows: &[&Row]) -> Res<Vec<u8>> {
     }
     render(
         rows,
+        details,
         bank_width.min(65),
         account_width.min(76),
         balance_width.min(50),
@@ -64,26 +72,20 @@ pub(super) fn workbook(rows: &[&Row]) -> Res<Vec<u8>> {
     .map_err(|e| format!("无法生成对账单 Excel，{e}"))
 }
 
-fn render(
-    rows: &[&Row],
-    bank_width: usize,
-    account_width: usize,
-    balance_width: usize,
-) -> Result<Vec<u8>, XlsxError> {
-    let mut book = Workbook::new();
+pub(super) fn table<'a>(
+    book: &'a mut Workbook,
+    name: &str,
+    columns: &[(&str, usize)],
+    num_rows: usize,
+) -> Result<(&'a mut Worksheet, [Format; 2]), XlsxError> {
     let sheet = book.add_worksheet();
     sheet
-        .set_name(SHEET)?
+        .set_name(name)?
         .set_tab_color(0x086858)
         .set_screen_gridlines(false)
         .set_default_row_height(23)
-        .set_column_width(0, bank_width as f64)?
-        .set_column_width(1, account_width as f64)?
-        .set_column_width(2, balance_width as f64)?
-        .set_column_width(3, 20)?
         .set_row_height(0, 29)?
         .set_freeze_panes(1, 0)?
-        .autofilter(0, 0, rows.len() as u32, 3)?
         .set_landscape()
         .set_paper_size(9)
         .set_print_fit_to_pages(1, 0)
@@ -102,10 +104,47 @@ fn render(
         .set_align(FormatAlign::Center)
         .set_font_color(0xFFFFFF)
         .set_background_color(0x086858);
-    for (col, title) in ["开户行", "账号", "余额", "日期"].iter().enumerate() {
-        sheet.write_string_with_format(0, col as u16, *title, &header)?;
+    for (col, &(title, width)) in columns.iter().enumerate() {
+        sheet
+            .set_column_width(col as u16, width as f64)?
+            .write_string_with_format(0, col as u16, title, &header)?;
     }
-    let styles = [base.clone(), base.set_background_color(0xEFF7F5)].map(|stripe| {
+    if num_rows > 0 {
+        sheet.autofilter(0, 0, num_rows as u32, columns.len() as u16 - 1)?;
+    }
+    Ok((sheet, [base.clone(), base.set_background_color(0xEFF7F5)]))
+}
+
+fn render(
+    rows: &[&Row],
+    details: Option<&[Account]>,
+    bank_width: usize,
+    account_width: usize,
+    balance_width: usize,
+) -> Result<Vec<u8>, XlsxError> {
+    let mut book = Workbook::new();
+    let bank = ("开户行", bank_width);
+    let number = ("账号", account_width);
+    let balance = ("余额", balance_width);
+    let date = ("日期", 20);
+    let (sheet, stripes) = if details.is_some() {
+        table(
+            &mut book,
+            "对账单明细",
+            &[("开户单位", 40), bank, number, ("币种", 12), balance, date],
+            rows.len(),
+        )?
+    } else {
+        table(&mut book, SHEET, &[bank, number, balance, date], rows.len())?
+    };
+    let accounts: HashMap<_, _> = details
+        .unwrap_or_default()
+        .iter()
+        .map(|a| (a.id.as_str(), a))
+        .collect();
+    let bank_col = if details.is_some() { 1 } else { 0 };
+    let balance_col = if details.is_some() { 4 } else { 2 };
+    let styles = stripes.map(|stripe| {
         let account = stripe
             .clone()
             .set_num_format("@")
@@ -121,10 +160,22 @@ fn render(
         let y = i as u32 + 1;
         let (account, balance, date) = &styles[i % 2];
         let day = ExcelDateTime::parse_from_str(&row.date)?;
+        if details.is_some() {
+            let known = accounts.get(row.matched.as_str());
+            let company = known.map_or(row.company.as_str(), |a| a.company.as_str());
+            let currency = if row.currency.is_empty() {
+                known.map_or("", |a| a.currency.as_str())
+            } else {
+                &row.currency
+            };
+            sheet
+                .write_string_with_format(y, 0, company, account)?
+                .write_string_with_format(y, 3, currency, account)?;
+        }
         sheet
-            .write_string_with_format(y, 0, &row.bank, account)?
-            .write_string_with_format(y, 1, &row.account, account)?
-            .write_date_with_format(y, 3, &day, date)?;
+            .write_string_with_format(y, bank_col, &row.bank, account)?
+            .write_string_with_format(y, bank_col + 1, &row.account, account)?
+            .write_date_with_format(y, balance_col + 1, &day, date)?;
 
         // Excel has 15 significant digits. Keep the exact original string
         // when writing a number would change even one digit of the balance.
@@ -135,9 +186,14 @@ fn render(
             let format = balance
                 .clone()
                 .set_num_format(format!("{pattern};[Red]-{pattern};{pattern}"));
-            sheet.write_number_with_format(y, 2, v, &format)?;
+            sheet.write_number_with_format(y, balance_col, v, &format)?;
         } else {
-            sheet.write_string_with_format(y, 2, value, &balance.clone().set_num_format("@"))?;
+            sheet.write_string_with_format(
+                y,
+                balance_col,
+                value,
+                &balance.clone().set_num_format("@"),
+            )?;
         }
     }
     book.save_to_buffer()

@@ -14,6 +14,7 @@ import { useDesk } from "./use-desk";
 import "./theme.css";
 import "./review.css";
 import "./project.css";
+import "./register.css";
 
 function Office() {
   const desk = useDesk();
@@ -55,14 +56,14 @@ function Office() {
           <section className="empty">
             <StatementArt />
             <h1>创建第一个月份</h1>
-            <p>选择对账单所属月份，开始导入本月资料。</p>
+            <p>可先在「账户台账」中添加账户，也可创建月份后直接导入对账单。</p>
             <MonthMenu project={project} desk={desk} />
           </section>
         ) : !data ? (
           <div aria-label="正在载入" aria-busy="true" className="skeleton">
             <Skeleton active paragraph={{ rows: 6 }} />
           </div>
-        ) : data.rows.length ? (
+        ) : data.rows.length || data.accounts.length ? (
           <Ledger key={data.month} data={data} desk={desk} open={open} />
         ) : (
           <Empty desk={desk} />
@@ -78,10 +79,23 @@ function Office() {
             </span>
           )}
         </span>
-        <span role="status">{busy || "v0.2.1"}</span>
+        <span role="status">{busy || "v0.3.0"}</span>
       </footer>
       {data && manage && (
-        <Accounts desk={desk} data={data} close={() => showAccounts(false)} />
+        <Accounts
+          desk={desk}
+          data={data}
+          close={() => showAccounts(false)}
+          review={async (entry) => {
+            if (
+              entry.period !== data.month &&
+              !(await desk.chooseMonth(entry.period))
+            )
+              return;
+            showAccounts(false);
+            open(entry);
+          }}
+        />
       )}
       {data && selection && row && (
         <Review
@@ -108,6 +122,7 @@ createRoot(document.getElementById("root")!).render(
         colorLink: "#0E6551",
         colorText: "#17332C",
         colorTextSecondary: "#566E65",
+        colorTextPlaceholder: "#63796F",
         colorBorder: "#C7D7CE",
         colorBgContainer: "#FFFFFF",
         fontFamily:

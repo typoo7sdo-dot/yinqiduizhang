@@ -20,6 +20,7 @@ struct Active {
     project: LiteProject,
     session: String,
     selected: HashMap<String, Picked>,
+    preview: Option<lite::RegisterPreview>,
     export: Option<PathBuf>,
 }
 impl Active {
@@ -32,6 +33,7 @@ impl Active {
     fn select(&mut self, month: &str) -> Res<Value> {
         self.project.select(month)?;
         self.selected.clear();
+        self.preview = None;
         self.export = None;
         self.info()
     }
@@ -55,6 +57,7 @@ impl Desk {
             project: p,
             session: format!("{}-{}", chrono::Utc::now().timestamp_micros(), self.seq),
             selected: HashMap::new(),
+            preview: None,
             export: None,
         };
         let info = next.info()?;
@@ -307,11 +310,64 @@ async fn lite_export(
     month: String,
     rev: i64,
     partial: bool,
+    kind: Option<String>,
 ) -> Res<Receipt> {
     in_month(app, session, month, move |_, active, lib| {
-        let receipt = lib.export(rev, partial)?;
+        let receipt = lib.report(rev, partial, kind.as_deref().unwrap_or("standard"))?;
         active.export = Some(PathBuf::from(&receipt.path));
         Ok(receipt)
+    })
+    .await
+}
+#[tauri::command]
+async fn lite_register_preview(
+    app: AppHandle,
+    session: String,
+    month: String,
+    rev: i64,
+    kind: String,
+) -> Res<Option<Value>> {
+    in_month(app, session, month, move |_, active, lib| {
+        active.preview = None;
+        let path = match kind.as_str() {
+            "excel" => {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_title("选择账户台账")
+                    .add_filter("Excel 台账", &["xlsx"])
+                    .pick_file()
+                else {
+                    return Ok(None);
+                };
+                Some(path)
+            }
+            "history" => None,
+            _ => return Err("无法识别的导入来源".into()),
+        };
+        let preview = lib.register_preview(rev, path.as_deref())?;
+        let data = serde_json::to_value(&preview).map_err(err)?;
+        active.preview = Some(preview);
+        Ok(Some(data))
+    })
+    .await
+}
+#[tauri::command]
+async fn lite_register_commit(
+    app: AppHandle,
+    session: String,
+    month: String,
+    rev: i64,
+    token: String,
+    lines: Vec<usize>,
+) -> Res<Snapshot> {
+    in_month(app, session, month, move |_, active, lib| {
+        let p = active
+            .preview
+            .as_ref()
+            .filter(|p| p.token == token)
+            .ok_or("预览已失效，请重新选择资料")?;
+        let view = lib.register_commit(rev, p, &lines)?;
+        active.preview = None;
+        Ok(view)
     })
     .await
 }
@@ -326,10 +382,20 @@ async fn lite_open(app: AppHandle, session: String, month: String, kind: String)
             let lib = a.project.current(&month)?;
             let target = match kind.as_str() {
                 "input" => lib.input_folder()?,
-                "folder" => lib.export_folder()?,
+                "monthly" => lib.export_folder()?,
+                "folder" if a.export.is_none() => lib.export_folder()?,
+                "folder" => {
+                    let dir = a
+                        .export
+                        .as_ref()
+                        .and_then(|p| p.parent())
+                        .ok_or("请先导出结果")?;
+                    project::relative(&a.project.root, dir)?;
+                    dir.to_owned()
+                }
                 "export" => {
                     let path = a.export.clone().ok_or("请先导出结果")?;
-                    project::relative(&lib.export_folder()?, &path)?;
+                    project::relative(&a.project.root, &path)?;
                     if !path.is_file() {
                         return Err("结果已移走，请打开导出目录查看".into());
                     }
@@ -357,6 +423,8 @@ pub fn run() {
             lite_read,
             lite_preview,
             lite_action,
+            lite_register_preview,
+            lite_register_commit,
             lite_export,
             lite_open
         ])

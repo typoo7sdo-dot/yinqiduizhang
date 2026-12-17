@@ -80,7 +80,9 @@ export function Notices({ desk }: { desk: Desk }) {
           title={
             <span className="line">
               <FileCheck2 size={20} color="#106552" />
-              已导出 {receipt.count} 条记录
+              {receipt.kind === "template"
+                ? "账户台账模板已就绪"
+                : "已导出 " + receipt.count + " 条记录"}
             </span>
           }
           onCancel={desk.closeReceipt}

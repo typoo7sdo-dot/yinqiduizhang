@@ -1,6 +1,6 @@
 //! Lite shares filesystem safety with the main app, but has its own manifest,
 //! SQLite schema and lifecycle. An open month holds the same project lock.
-use super::Library;
+use super::{Book, Library};
 use crate::{
     engine::{err, Res},
     project as fsx,
@@ -15,7 +15,8 @@ use std::{
 
 const MANIFEST: &str = ".bankdesk/lite-project.json";
 const DB: &str = ".bankdesk/lite.db";
-const FORMAT: u32 = 1;
+// Earlier versions would drop the new JSON fields on save.
+const FORMAT: u32 = 2;
 pub(super) const OUTPUT: &str = "02_导出结果";
 
 #[derive(Serialize, Deserialize)]
@@ -90,6 +91,7 @@ impl LiteProject {
             .query_row("SELECT id FROM lite_project", [], |r| r.get(0))
             .map_err(err)?;
         verify(&db, &id)?;
+        super::collection::register_dirs(&root)?;
         let manifest = Manifest {
             version: FORMAT,
             id: id.clone(),
@@ -114,10 +116,13 @@ impl LiteProject {
         if !fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= 16384) {
             return Err("请选择含 .bankdesk/lite-project.json 的完整轻量版项目目录".into());
         }
-        let m: Manifest = serde_json::from_slice(&fs::read(path).map_err(err)?)
+        let m: Manifest = serde_json::from_slice(&fs::read(&path).map_err(err)?)
             .map_err(|_| "轻量版项目说明文件损坏")?;
         fsx::validate_name(&m.name)?;
-        if m.version != FORMAT || m.id.len() != 32 || !m.id.bytes().all(|v| v.is_ascii_hexdigit()) {
+        if !(1..=FORMAT).contains(&m.version)
+            || m.id.len() != 32
+            || !m.id.bytes().all(|v| v.is_ascii_hexdigit())
+        {
             return Err("项目格式无效或版本不受支持".into());
         }
         let p = Self {
@@ -127,7 +132,71 @@ impl LiteProject {
             _guard: Arc::new(fsx::acquire(root)?),
         };
         verify(&p.db()?, &p.id)?;
+        if m.version == 1 {
+            p.upgrade(&path)?;
+        }
+        super::collection::register_dirs(root)?;
         Ok(p)
+    }
+    fn upgrade(&self, manifest: &Path) -> Res<()> {
+        use crate::workspace::output::write_checked;
+        let backup = self.backup()?;
+        write_checked(
+            &backup.with_extension("json"),
+            &fs::read(manifest).map_err(err)?,
+        )?
+        .finish();
+        let mut db = self.db()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
+        let json: String = tx
+            .query_row("SELECT shared FROM lite_project", [], |r| r.get(0))
+            .map_err(err)?;
+        let mut book: Book = serde_json::from_str(&json).map_err(err)?;
+        for a in &mut book.accounts {
+            if a.source.is_empty() {
+                a.source = "原有账号".into();
+            }
+        }
+        {
+            let mut q = tx
+                .prepare("SELECT month,entries FROM lite_month ORDER BY month")
+                .map_err(err)?;
+            let mut rows = q.query([]).map_err(err)?;
+            while let Some(row) = rows.next().map_err(err)? {
+                let month: String = row.get(0).map_err(err)?;
+                crate::month_end(&month)?;
+                let entries: String = row.get(1).map_err(err)?;
+                serde_json::from_str::<Vec<super::Entry>>(&entries).map_err(err)?;
+                book.ensure_scope(&month);
+            }
+        }
+        let bytes = serde_json::to_vec_pretty(&Manifest {
+            version: FORMAT,
+            id: self.id.clone(),
+            name: self.name.clone(),
+        })
+        .map_err(err)?;
+        let temp = fsx::resolve(
+            &self.root,
+            &format!(
+                ".bankdesk/lite-{}.tmp",
+                chrono::Utc::now().timestamp_micros()
+            ),
+        )?;
+        let staged = write_checked(&temp, &bytes)?;
+        tx.execute(
+            "UPDATE lite_project SET shared=?1,rev=rev+1",
+            [serde_json::to_string(&book).map_err(err)?],
+        )
+        .map_err(err)?;
+        // The original database layout remains readable. A retry after an
+        // interrupted upgrade will safely reuse any already initialized scopes.
+        tx.commit().map_err(err)?;
+        fs::rename(&temp, manifest).map_err(err)?;
+        staged.finish();
+        Ok(())
     }
     pub(super) fn db(&self) -> Res<Connection> {
         let db = fsx::connect(&fsx::resolve(&self.root, DB)?, false)?;
@@ -157,8 +226,22 @@ impl LiteProject {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(err)?;
-        tx.execute("INSERT OR IGNORE INTO lite_month VALUES(?1,'[]')", [month])
+        if tx
+            .execute("INSERT OR IGNORE INTO lite_month VALUES(?1,'[]')", [month])
+            .map_err(err)?
+            == 1
+        {
+            let shared: String = tx
+                .query_row("SELECT shared FROM lite_project", [], |r| r.get(0))
+                .map_err(err)?;
+            let mut book: Book = serde_json::from_str(&shared).map_err(err)?;
+            book.ensure_scope(month);
+            tx.execute(
+                "UPDATE lite_project SET shared=?1",
+                [serde_json::to_string(&book).map_err(err)?],
+            )
             .map_err(err)?;
+        }
         tx.execute(
             "UPDATE lite_project SET last=?1,rev=rev+1 WHERE last<>?1",
             [month],
@@ -168,7 +251,9 @@ impl LiteProject {
         self.current(month)
     }
     pub fn current(&self, month: &str) -> Res<Library> {
-        crate::month_end(month)?;
+        if !month.is_empty() {
+            crate::month_end(month)?;
+        }
         if self.last()? != month {
             return Err("当前月份已切换，请刷新后再操作".into());
         }

@@ -45,6 +45,8 @@ fn blocked(name: &str) -> bool {
         || n.starts_with("银企对账数据_")
         || n.starts_with("银企对账结果_")
         || n.starts_with("对账单提取_")
+        || n.starts_with("对账单明细_")
+        || n.starts_with("月度收件清单_")
         || matches!(
             n.as_str(),
             "03_账户台账"
@@ -110,7 +112,7 @@ pub(crate) struct Library {
     pub(super) month: String,
 }
 
-fn archived_copy(
+pub(super) fn archived_copy(
     input: &Path,
     subdir: &Path,
     file: &str,
@@ -183,11 +185,15 @@ impl Library {
     pub fn export_folder(&self) -> Res<PathBuf> {
         Ok(project::month_dirs(&self.project.root, &self.month)?.1)
     }
-    fn load(&self, db: &Connection, expected: Option<i64>) -> Res<(i64, Book)> {
-        let (rev,shared,entries):(i64,String,String)=db.query_row(
-            "SELECT rev,shared,entries FROM lite_project JOIN lite_month ON month=last WHERE last=?1",
-            [&self.month],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
-        ).map_err(|_|"当前月份已切换或数据不可用，请重新打开项目")?;
+    pub(super) fn load(&self, db: &Connection, expected: Option<i64>) -> Res<(i64, Book)> {
+        let (rev, shared, entries): (i64, String, String) = db
+            .query_row(
+                "SELECT rev,shared,CASE WHEN last='' THEN '[]' ELSE entries END
+             FROM lite_project LEFT JOIN lite_month ON month=last WHERE last=?1",
+                [&self.month],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(|_| "当前月份已切换或数据不可用，请重新打开项目")?;
         if expected.is_some_and(|v| v != rev) {
             return Err("数据已更新，请刷新后重试".into());
         }
@@ -196,7 +202,7 @@ impl Library {
         book.month.clone_from(&self.month);
         Ok((rev, book))
     }
-    fn save(db: &Connection, rev: i64, book: &mut Book) -> Res<i64> {
+    pub(super) fn save(db: &Connection, rev: i64, book: &mut Book) -> Res<i64> {
         let entries = std::mem::take(&mut book.entries);
         let month = std::mem::take(&mut book.month);
         let shared = serde_json::to_string(book).map_err(err)?;
@@ -209,24 +215,26 @@ impl Library {
             )
             .map_err(err)?
             != 1
-            || db
-                .execute(
-                    "UPDATE lite_month SET entries=?1 WHERE month=?2",
-                    params![
-                        serde_json::to_string(&book.entries).map_err(err)?,
-                        book.month
-                    ],
-                )
-                .map_err(err)?
-                != 1
+            || !book.month.is_empty()
+                && db
+                    .execute(
+                        "UPDATE lite_month SET entries=?1 WHERE month=?2",
+                        params![
+                            serde_json::to_string(&book.entries).map_err(err)?,
+                            book.month
+                        ],
+                    )
+                    .map_err(err)?
+                    != 1
         {
             return Err("当前项目或月份已更新，请刷新".into());
         }
         Ok(rev + 1)
     }
     pub fn snapshot(&self) -> Res<Snapshot> {
-        let (rev, book) = self.load(&self.project.db()?, None)?;
-        Ok(book.view(self.project.root.display().to_string(), rev))
+        let db = self.project.db()?;
+        let (rev, book) = self.load(&db, None)?;
+        self.overview(&db, book, rev)
     }
     pub fn action(&self, rev: i64, op: Action) -> Res<Snapshot> {
         let mut db = self.project.db()?;
@@ -235,7 +243,28 @@ impl Library {
             .map_err(err)?;
         let (_, mut book) = self.load(&tx, Some(rev))?;
         let mut pending = None;
-        if matches!(op.action.as_str(), "review" | "append") {
+        if self.month.is_empty()
+            && !matches!(
+                op.action.as_str(),
+                "account" | "company" | "delete_account" | "forget" | "settings"
+            )
+        {
+            return Err("请先选择月份".into());
+        }
+        let before = book.accounts.len();
+        let is_review = matches!(op.action.as_str(), "review" | "append");
+        let closing = book
+            .accounts
+            .iter()
+            .filter(|a| op.action == "account" && op.closed && !a.closed && op.id == a.id)
+            .map(|a| a.id.clone())
+            .collect();
+        let deleting = (op.action == "delete_account").then_some(op.id.as_str());
+        if deleting.is_some_and(|id| book.rules.iter().any(|r| r.account_id == id)) {
+            return Err("该账户有关联的格式记忆，请先核实或改为已销户".into());
+        }
+        book.protect_links(&tx, &closing, is_review, deleting)?;
+        if is_review {
             let row = &book
                 .entries
                 .iter()
@@ -244,7 +273,9 @@ impl Library {
                 .raw;
             self.verify(&tx, row)?;
         }
-        if op.action == "move" {
+        if op.action == "scope" {
+            book.update_scope(op.ids)?;
+        } else if op.action == "move" {
             pending = self.transfer(&tx, &mut book, &op.source, &op.month)?;
         } else {
             if matches!(op.action.as_str(), "clear" | "remove") {
@@ -266,14 +297,26 @@ impl Library {
                 )
                 .map_err(err)?;
             }
+            let id = op.id.clone();
+            let append = op.action == "append";
             book.apply(op)?;
+            if is_review {
+                let key = if append {
+                    book.entries.last().unwrap().raw.id.clone()
+                } else {
+                    id
+                };
+                book.collect_accounts(&HashSet::from([key]));
+            }
         }
+        book.add_initial(before);
         let next = Self::save(&tx, rev, &mut book)?;
+        let snapshot = self.overview(&tx, book, next)?;
         tx.commit().map_err(err)?;
         if let Some(f) = pending {
             f.finish()
         }
-        Ok(book.view(self.project.root.display().to_string(), next))
+        Ok(snapshot)
     }
 
     fn transfer(
@@ -350,7 +393,7 @@ impl Library {
         Ok(pending)
     }
 
-    fn archived(&self, db: &Connection, source: &str) -> Res<PathBuf> {
+    pub(super) fn archived(&self, db: &Connection, source: &str) -> Res<PathBuf> {
         let path: String = db
             .query_row(
                 "SELECT path FROM lite_source WHERE month=?1 AND source=?2",
@@ -514,12 +557,14 @@ impl Library {
             params![self.month, hash],
         )
         .map_err(err)?;
+        let mut new_ids = HashSet::new();
         for (index, mut row) in rows.into_iter().enumerate() {
             row.pages = pages.texts.len();
             if row.page == 0 || row.page > row.end_page || row.end_page > row.pages {
                 return Err("无法核实原件页码范围".into());
             }
             row.id = format!("{hash}:{index}");
+            new_ids.insert(row.id.clone());
             row.file = display.into();
             row.source = hash.clone();
             book.entries.push(Entry {
@@ -527,6 +572,9 @@ impl Library {
                 ..Default::default()
             })
         }
+        let before = book.accounts.len();
+        book.collect_accounts(&new_ids);
+        book.add_initial(before);
         Self::save(&tx, rev, &mut book)?;
         tx.commit().map_err(err)?;
         if let Some(f) = pending {
@@ -538,31 +586,52 @@ impl Library {
         })
     }
     pub fn export(&self, rev: i64, partial: bool) -> Res<Receipt> {
+        self.export_statements(rev, partial, false)
+    }
+    pub(super) fn export_statements(&self, rev: i64, partial: bool, details: bool) -> Res<Receipt> {
+        if self.month.is_empty() {
+            return Err("请先选择月份".into());
+        }
         let mut db = self.project.db()?;
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(err)?;
         let (_, book) = self.load(&tx, Some(rev))?;
         let view = book.view(String::new(), rev);
-        let rows: Vec<_> = view
+        let mut rows: Vec<_> = view
             .rows
             .iter()
             .filter(|r| matches!(r.status.as_str(), "auto" | "confirmed") && r.conflict.is_empty())
             .collect();
+        let mut checked = HashMap::new();
+        for r in &rows {
+            if let Err(reason) = checked
+                .entry(&r.source)
+                .or_insert_with(|| self.verify_digest(&tx, r))
+            {
+                if !partial {
+                    return Err(reason.clone());
+                }
+            }
+        }
+        rows.retain(|r| checked[&r.source].is_ok());
         let skipped = rows.len() != view.rows.len();
         if !partial && skipped {
             return Err("本月仍有待复核或已排除的记录，请确认只导出可用记录".into());
         }
-        let mut seen = HashSet::new();
-        for r in &rows {
-            if seen.insert(&r.source) {
-                self.verify(&tx, r)?;
-            }
-        }
-        let bytes = output::workbook(&rows)?;
+        let bytes = if details {
+            register_excel::details(&rows, &view.accounts)?
+        } else {
+            output::workbook(&rows)?
+        };
         let dir = self.export_folder()?;
         let name = format!(
-            "对账单提取_{}年{}月{}.xlsx",
+            "{}_{}年{}月{}.xlsx",
+            if details {
+                "对账单明细"
+            } else {
+                "对账单提取"
+            },
             &self.month[..4],
             &self.month[5..],
             if skipped { "_部分导出" } else { "" }

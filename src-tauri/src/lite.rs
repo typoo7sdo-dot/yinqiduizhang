@@ -7,9 +7,12 @@ use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 mod bank_tests;
+mod collection;
+mod identity_register;
 mod infer;
 mod output;
 mod project;
+mod register_excel;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -46,6 +49,9 @@ pub(crate) fn numeric_account(range: &calamine::Range<calamine::Data>) -> bool {
     }
     false
 }
+use collection::Collection;
+#[cfg(feature = "desktop")]
+pub(crate) use collection::RegisterPreview;
 pub(crate) use project::LiteProject;
 pub(crate) use store::{selected_files, Library};
 #[cfg(feature = "desktop")]
@@ -57,6 +63,10 @@ pub struct Row {
     pub id: String,
     pub source: String,
     pub file: String,
+    pub period: String,
+    pub folder_hint: String,
+    pub company: String,
+    pub account_issue: String,
     pub page: usize,
     pub end_page: usize,
     pub pages: usize,
@@ -80,6 +90,10 @@ pub struct Row {
     pub hint: String,
 }
 
+fn legacy_source() -> String {
+    "原有账号".into()
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Account {
     pub id: String,
@@ -90,6 +104,22 @@ pub struct Account {
     pub bank: String,
     pub currency: String,
     pub note: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
+    pub short_name: String,
+    #[serde(default)]
+    pub closed: bool,
+    #[serde(default = "legacy_source")]
+    pub source: String,
+    #[serde(default)]
+    pub first_month: String,
+    #[serde(default)]
+    pub last_month: String,
+    #[serde(skip_deserializing)]
+    pub folder_hint: String,
+    #[serde(skip_deserializing)]
+    pub used: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -108,6 +138,11 @@ pub struct Rule {
 #[serde(default)]
 pub struct Action {
     pub action: String,
+    pub account_id: String,
+    pub ids: Vec<String>,
+    pub company: String,
+    pub short_name: String,
+    pub closed: bool,
     pub month: String,
     pub id: String,
     pub source: String,
@@ -132,6 +167,8 @@ pub struct Snapshot {
     pub rows: Vec<Row>,
     pub accounts: Vec<Account>,
     pub rules: Vec<Rule>,
+    pub receipts: Vec<Collection>,
+    pub pending: Vec<Row>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -141,7 +178,7 @@ struct Entry {
     excluded: bool,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Book {
     pub(super) allow_missing_bank: bool,
@@ -150,6 +187,14 @@ struct Book {
     entries: Vec<Entry>,
     accounts: Vec<Account>,
     rules: Vec<Rule>,
+    scopes: HashMap<String, Vec<String>>,
+    initial_scopes: HashSet<String>,
+    closed_links: HashMap<String, String>,
+    #[serde(skip)]
+    used_elsewhere: HashSet<String>,
+    // Only an untouched, single-source auto registration may be corrected
+    // from that very statement. User edits permanently revoke this privilege.
+    auto_created: HashMap<String, String>,
     // Each explicitly remembered row contributes only one mapping. Correcting
     // it must not delete corroborating references from other statements.
     taught: HashMap<String, String>,
@@ -217,6 +262,11 @@ impl Action {
             account: account_no(&self.account)?,
             currency,
             note: field(&self.note, "备注", 250)?,
+            company: field(&self.company, "开户单位", 200)?,
+            short_name: field(&self.short_name, "单位简称", 80)?,
+            closed: self.closed,
+            source: "手工新增".into(),
+            ..Default::default()
         })
     }
 }
@@ -270,39 +320,20 @@ impl Book {
         // Currency and company are deliberately absent in this export, so
         // even cross-currency duplicates must be resolved before publishing.
         let mut groups = HashMap::<(String, String), Vec<usize>>::new();
-        for mut e in self.entries {
-            if e.raw.raw_bank.is_empty() {
-                e.raw.raw_bank.clone_from(&e.raw.bank);
-            }
-            let mut row = if let Some(mut r) = e.review {
-                r.raw_bank.clone_from(&e.raw.raw_bank);
-                if !self
-                    .accounts
-                    .iter()
-                    .any(|a| a.id == r.matched && norm(&a.account) == norm(&r.account))
-                {
-                    r.matched.clear()
-                }
-                r
-            } else {
-                let mut raw = e.raw;
-                infer::suggest(&mut raw, &self.accounts, &self.rules);
-                if raw.issues.is_empty() {
-                    for check in [
-                        account_no(&raw.account),
-                        balance(&raw.balance),
-                        date(&raw.date),
-                    ] {
-                        if let Err(issue) = check {
-                            raw.issues.push(issue)
-                        }
+        for e in &self.entries {
+            let mut row = self.identify(e);
+            row.period.clone_from(&self.month);
+            if e.review.is_none() && row.issues.is_empty() {
+                for check in [
+                    account_no(&row.account),
+                    balance(&row.balance),
+                    date(&row.date),
+                ] {
+                    if let Err(issue) = check {
+                        row.issues.push(issue)
                     }
                 }
-                if !raw.issues.is_empty() {
-                    raw.status = "pending".into();
-                }
-                raw
-            };
+            }
             if row.bank.trim().is_empty() {
                 if !self.allow_missing_bank {
                     row.issues.push("未找到唯一的开户行，请补充银行名称".into());
@@ -379,6 +410,8 @@ impl Book {
             rows,
             accounts: self.accounts,
             rules: self.rules,
+            receipts: vec![],
+            pending: vec![],
         }
     }
 
@@ -395,10 +428,16 @@ impl Book {
                 && norm(&other.currency) == norm(&a.currency)
                 && (other.matches_bank(&a.bank) || bank_id(&other.bank) == bank_id(&a.bank))
         }) {
-            return Err("账号簿中已有同一银行、币种和账号".into());
+            return Err("台账中已有同一银行、币种和账号".into());
         }
         if a.id.is_empty() {
             a.id = self.next();
+            if a.source.is_empty() {
+                a.source = "手工新增".into();
+            }
+            if a.first_month.is_empty() {
+                a.first_month.clone_from(&self.month);
+            }
             self.accounts.push(a);
         } else {
             let i = self
@@ -407,6 +446,10 @@ impl Book {
                 .position(|v| v.id == a.id)
                 .ok_or("账号已不存在，请刷新")?;
             let prior = &self.accounts[i];
+            self.auto_created.remove(&a.id);
+            a.source.clone_from(&prior.source);
+            a.first_month.clone_from(&prior.first_month);
+            a.last_month.clone_from(&prior.last_month);
             if norm(&prior.account) != norm(&a.account) || prior.currency != a.currency {
                 self.forget_account(&a.id)
             } else {
@@ -425,7 +468,7 @@ impl Book {
         }
     }
 
-    fn remember(&mut self, raw: &Row, mut a: Account) -> Res<String> {
+    fn remember(&mut self, raw: &Row, mut a: Account, selected: &str) -> Res<String> {
         if raw.format.is_empty() {
             return Err("该条记录没有可复用的原件版式".into());
         }
@@ -449,31 +492,61 @@ impl Book {
             let known = &self.accounts[i];
             bank_id(&known.bank) == bank_id(&a.bank) && known.currency == a.currency
         });
-        let account_id = if let Some(i) = exact.or_else(|| match candidates.as_slice() {
+        let provisional = self.provisional(raw);
+        let account_id = if !selected.is_empty() {
+            selected.to_owned()
+        } else if let Some(i) = exact.or_else(|| match candidates.as_slice() {
             [i] => Some(*i),
             _ => None,
         }) {
-            let known = &mut self.accounts[i];
-            if known.origin_bank.is_empty() {
-                known.origin_bank = if raw.bank.is_empty() {
-                    known.bank.clone()
-                } else {
-                    raw.bank.clone()
-                };
+            let known = &self.accounts[i];
+            if known.closed {
+                return Err("该账户已销户，请先恢复账户或取消格式记忆".into());
             }
-            if !a.bank.is_empty() {
-                known.bank = a.bank;
+            if !known.company.is_empty()
+                && !raw.company.is_empty()
+                && norm(&known.company) != norm(&raw.company)
+            {
+                return Err("原件开户单位与台账不符，请核对后明确选择账户".into());
             }
             known.id.clone()
         } else if !candidates.is_empty() {
-            return Err("账号簿内有多个同号账户，请补充银行或币种后再记忆".into());
+            return Err("台账内有多个同号账户，请选择对应账户后再记忆".into());
         } else {
-            a.id = self.next();
+            if a.bank.is_empty() || a.currency.is_empty() {
+                return Err("请先补齐开户行和币种再记忆，或取消格式记忆后提交复核".into());
+            }
+            a.closed = false;
             a.origin_bank.clone_from(&raw.bank);
-            let id = a.id.clone();
-            self.accounts.push(a);
-            id
+            a.first_month.clone_from(&self.month);
+            if norm(&a.account) == norm(&raw.raw_account) {
+                a.company.clone_from(&raw.company);
+            }
+            if let Some(idx) = provisional {
+                let old = &self.accounts[idx];
+                a.id.clone_from(&old.id);
+                a.company.clone_from(&old.company);
+                a.first_month.clone_from(&old.first_month);
+                a.source.clone_from(&old.source);
+                self.accounts[idx] = a;
+                self.accounts[idx].id.clone()
+            } else {
+                a.id = self.next();
+                let id = a.id.clone();
+                self.accounts.push(a);
+                id
+            }
         };
+        if let Some(idx) = provisional {
+            let previous = &self.accounts[idx].id;
+            self.auto_created.remove(previous);
+            if previous != &account_id {
+                if let Some(ids) = self.scopes.get_mut(&self.month) {
+                    ids.retain(|v| v != previous);
+                }
+                self.accounts.remove(idx);
+            }
+        }
         let mut rule = Rule {
             id: String::new(),
             account_id: account_id.clone(),
@@ -506,16 +579,30 @@ impl Book {
     fn apply(&mut self, op: Action) -> Res<()> {
         match op.action.as_str() {
             "settings" => self.allow_missing_bank = op.allow_missing_bank,
-            "clear" => self.entries.clear(),
-            "remove" => {
-                if !self.entries.iter().any(|e| e.raw.source == op.source) {
+            "clear" | "remove" => {
+                if op.action == "remove" && !self.entries.iter().any(|e| e.raw.source == op.source)
+                {
                     return Err("原件已移除".into());
                 }
-                self.entries.retain(|e| e.raw.source != op.source)
+                let removed: HashSet<_> = self
+                    .entries
+                    .iter()
+                    .filter(|e| op.action == "clear" || e.raw.source == op.source)
+                    .map(|e| e.raw.id.clone())
+                    .collect();
+                self.closed_links.retain(|k, _| !removed.contains(k));
+                self.auto_created.retain(|_, v| !removed.contains(v));
+                self.entries.retain(|e| !removed.contains(&e.raw.id));
             }
             "account" => self.edit_account(op.info()?)?,
+            "company" => self.assign_company(&op)?,
             "delete_account" => {
                 self.accounts.retain(|a| a.id != op.id);
+                self.auto_created.remove(&op.id);
+                self.closed_links.retain(|_, v| v != &op.id);
+                for ids in self.scopes.values_mut() {
+                    ids.retain(|v| v != &op.id);
+                }
                 self.forget_account(&op.id);
             }
             "forget" => {
@@ -536,6 +623,27 @@ impl Book {
                     return Err("请先恢复该条记录".into());
                 }
                 let a = op.info()?;
+                if !op.account_id.is_empty() {
+                    let selected = self
+                        .accounts
+                        .iter()
+                        .find(|x| x.id == op.account_id)
+                        .ok_or("所选台账账户已不存在，请重新选择")?;
+                    let unchanged = op.action == "review"
+                        && self.entries[i].review.as_ref().is_some_and(|old| {
+                            old.matched == op.account_id
+                                && norm(&old.account) == norm(&a.account)
+                                && norm(&selected.account) == norm(&a.account)
+                                && old.bank == a.bank
+                                && (selected.currency.is_empty() || selected.currency == a.currency)
+                        });
+                    if !unchanged && !selected.accepts(&a.account, &a.bank, &a.currency) {
+                        return Err("账号、开户行或币种与所选台账账户不符，请重新选择".into());
+                    }
+                    if op.remember && selected.closed {
+                        return Err("已销户账户不能新增格式记忆，请先恢复账户或取消记忆".into());
+                    }
+                }
                 if a.bank.is_empty() && !self.allow_missing_bank {
                     return Err("请填写开户行，或在项目设置中允许开户行为空".into());
                 }
@@ -550,6 +658,7 @@ impl Book {
                     raw = Row {
                         id: format!("manual:{}", self.next()),
                         file: raw.file,
+                        folder_hint: raw.folder_hint,
                         source: raw.source,
                         page: op.page,
                         end_page: op.page,
@@ -574,11 +683,15 @@ impl Book {
                 r.raw_bank.clone_from(&raw.bank);
                 r.balance = balance(&op.balance)?;
                 r.account.clone_from(&a.account);
+                if norm(&r.account) != norm(&raw.raw_account) {
+                    r.company.clear();
+                }
                 r.bank.clone_from(&a.bank);
                 r.currency.clone_from(&a.currency);
                 r.issues.clear();
                 r.suggested.clear();
-                r.matched.clear();
+                r.account_issue.clear();
+                r.matched.clone_from(&op.account_id);
                 r.status = "confirmed".into();
                 if op.action == "append" {
                     self.entries.push(Entry {
@@ -591,12 +704,18 @@ impl Book {
                         norm(&old.account) != norm(&r.account)
                             || norm(&old.bank) != norm(&r.bank)
                             || old.currency != r.currency
+                            || (!op.account_id.is_empty() && old.matched != op.account_id)
                     });
+                    if !changed && op.account_id.is_empty() {
+                        if let Some(old) = &self.entries[i].review {
+                            r.matched.clone_from(&old.matched);
+                        }
+                    }
                     if op.remember || changed {
                         self.unteach(&raw.id)
                     }
                     if op.remember {
-                        r.matched = self.remember(&raw, a)?
+                        r.matched = self.remember(&raw, a, &op.account_id)?
                     }
                     self.entries[i].review = Some(r);
                 }

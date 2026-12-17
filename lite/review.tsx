@@ -27,7 +27,17 @@ type Props = {
 };
 
 function options(a: Account) {
-  return [a.account, a.bank, a.currency, a.note].filter(Boolean).join(" · ");
+  return [
+    a.closed && "已销户",
+    a.account,
+    a.bank,
+    a.currency,
+    a.short_name,
+    a.company,
+    a.note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function Review({ data, desk, row, append, close, next }: Props) {
@@ -40,9 +50,24 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     currency: row.currency,
   };
   const [draft, change] = useState(initial);
+  const initialId = append ? "" : row.matched;
+  const [accountId, link] = useState(initialId);
+  const selected = data.accounts.find((a) => a.id === accountId);
+  function changeIdentity(value: EditFields) {
+    change(value);
+    link("");
+  }
   const [page, go] = useState(row.page || 1);
   const originalRemember =
-    !!row.format && !!row.raw_account && row.status !== "confirmed";
+    !!row.format &&
+    !!row.raw_account &&
+    row.status !== "confirmed" &&
+    !!row.bank &&
+    !!row.currency &&
+    !/销户|开户单位/.test(row.account_issue) &&
+    !data.accounts.some((a) => a.id === initialId && a.closed);
+  const canRemember =
+    !selected?.closed && !!draft.bank.trim() && !!draft.currency.trim();
   const [remember, setRemember] = useState(originalRemember);
   const crossed = !!draft.date && draft.date.slice(0, 7) !== data.month;
   const [confirmedDate, confirmDate] = useState(
@@ -51,6 +76,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
   const confirmPeriod = crossed && confirmedDate === draft.date;
   const edited =
     JSON.stringify(draft) !== JSON.stringify(initial) ||
+    accountId !== initialId ||
     remember !== originalRemember;
   const excluded = row.status === "excluded";
   const busy = !!desk.busy;
@@ -59,16 +85,25 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     !append &&
     status(row) === "pending" &&
     data.rows.some((r) => r.id !== row.id && status(r) === "pending");
-  const issues = append ? [] : [row.conflict, ...row.issues].filter(Boolean);
+  const issues = append
+    ? []
+    : Array.from(
+        new Set(
+          [row.conflict, row.account_issue, ...row.issues].filter(Boolean),
+        ),
+      );
   const known = (id: string) => data.accounts.find((a) => a.id === id);
   function select(a?: Account) {
-    if (a)
+    if (a) {
+      link(a.id);
+      if (a.closed) setRemember(false);
       change({
         ...draft,
         account: a.account,
         bank: a.bank || draft.bank,
         currency: a.currency || draft.currency,
       });
+    }
   }
   async function abandon() {
     if (busy) return;
@@ -99,6 +134,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     }
     const fields = {
       ...draft,
+      account_id: accountId,
       balance,
       account: draft.account.trim(),
       bank: draft.bank.trim(),
@@ -108,7 +144,12 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     const result = await desk.apply(
       append
         ? { action: "append", id: row.id, page, ...fields }
-        : { action: "review", id: row.id, remember, ...fields },
+        : {
+            action: "review",
+            id: row.id,
+            remember: canRemember && remember,
+            ...fields,
+          },
     );
     if (!result) return;
     const i = result.rows.findIndex((r) => r.id === row.id);
@@ -120,7 +161,11 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     if (updated?.conflict) void message.warning("已保存。" + updated.conflict);
     else
       void message.success(
-        append ? "已补录一条记录" : remember ? "已确认并记住格式" : "已确认",
+        append
+          ? "已补录一条记录"
+          : canRemember && remember
+            ? "已确认并记住格式"
+            : "已确认",
       );
     if (advance && toReview) next(toReview);
     else close();
@@ -194,7 +239,9 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   value={draft.bank}
                   required={!data.allow_missing_bank}
                   disabled={excluded}
-                  onChange={(e) => change({ ...draft, bank: e.target.value })}
+                  onChange={(e) =>
+                    changeIdentity({ ...draft, bank: e.target.value })
+                  }
                 />
               </div>
               <div>
@@ -209,7 +256,10 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   maxLength={3}
                   disabled={excluded}
                   onChange={(e) =>
-                    change({ ...draft, currency: e.target.value.toUpperCase() })
+                    changeIdentity({
+                      ...draft,
+                      currency: e.target.value.toUpperCase(),
+                    })
                   }
                 />
               </div>
@@ -221,7 +271,9 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 <button
                   type="button"
                   className="raw-account break"
-                  onClick={() => change({ ...draft, bank: row.raw_bank })}
+                  onClick={() =>
+                    changeIdentity({ ...draft, bank: row.raw_bank })
+                  }
                 >
                   使用原件开户行 {row.raw_bank}
                 </button>
@@ -235,16 +287,18 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 disabled={excluded}
                 autoComplete="off"
                 required
-                onChange={(e) => change({ ...draft, account: e.target.value })}
+                onChange={(e) =>
+                  changeIdentity({ ...draft, account: e.target.value })
+                }
               />
               {!!data.accounts.length && !excluded && (
                 <Select
                   className="pick-known"
-                  aria-label="从账号簿选择"
+                  aria-label="从账户台账选择"
                   showSearch
                   optionFilterProp="label"
                   value={null}
-                  placeholder="账号簿"
+                  placeholder="选台账账户"
                   popupMatchSelectWidth={344}
                   options={data.accounts.map((a) => ({
                     value: a.id,
@@ -254,6 +308,23 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 />
               )}
             </div>
+            {selected ? (
+              <small className="break">
+                关联台账 ·{" "}
+                {selected.company || selected.short_name || "待补单位"}
+                {selected.closed && (
+                  <span className="negative">
+                    {" "}
+                    · 已销户，请核实是否为历史对账单。
+                  </span>
+                )}
+              </small>
+            ) : (
+              !append &&
+              row.company && (
+                <small className="break">原件户名 · {row.company}</small>
+              )
+            )}
             {!append && !excluded && (
               <>
                 {row.raw_account && row.raw_account !== draft.account && (
@@ -261,7 +332,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                     type="button"
                     className="raw-account break"
                     onClick={() =>
-                      change({ ...draft, account: row.raw_account })
+                      changeIdentity({ ...draft, account: row.raw_account })
                     }
                   >
                     使用原件账号 {row.raw_account}
@@ -354,15 +425,20 @@ export function Review({ data, desk, row, append, close, next }: Props) {
             {!append && !excluded && row.format && (
               <div className="remember">
                 <Checkbox
-                  checked={remember}
+                  checked={canRemember && remember}
+                  disabled={!canRemember}
                   onChange={(e) => setRemember(e.target.checked)}
                 >
                   记住此开户行、账号和对账单格式
                 </Checkbox>
                 <small>
-                  {row.raw_account
-                    ? "本项目内跨月匹配，每次重新读取余额和日期。"
-                    : "未读到完整账号。下次若无法唯一匹配，只给出候选，余额仍须核实。"}
+                  {!canRemember
+                    ? selected?.closed
+                      ? "已销户账户仅关联本条记录。"
+                      : "补齐开户行和币种后可记住格式。"
+                    : row.raw_account
+                      ? "本项目内跨月匹配，每次重新读取余额和日期。"
+                      : "未读到完整账号。下次若无法唯一匹配，只给出候选，余额仍须核实。"}
                 </small>
               </div>
             )}

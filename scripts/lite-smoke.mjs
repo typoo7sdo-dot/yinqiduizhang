@@ -44,7 +44,24 @@ function syntheticDesk() {
       currency: "USD",
       note: "示例公司 · 备用金",
     },
+    {
+      id: "G",
+      account: "001234560011",
+      bank: "UBA",
+      currency: "NGN",
+      note: "运营账户",
+    },
   ];
+  for (const a of accounts)
+    Object.assign(a, {
+      company: a.id === "C" ? "" : "示例有限公司",
+      short_name: a.id === "C" ? "" : "示例",
+      closed: false,
+      first_month: "2026-10",
+      last_month: a.id === "G" ? "2026-10" : "2026-11",
+      used: true,
+      source: "自动识别",
+    });
   const rules = [
     {
       id: "rule-A",
@@ -60,6 +77,8 @@ function syntheticDesk() {
   const state = {
     root: "E:\\对账项目\\西非大区",
     rev: 1,
+    receipts: [],
+    pending: [],
     rows: [],
     accounts,
     rules,
@@ -85,6 +104,9 @@ function syntheticDesk() {
   const calls = [];
   const row = (source, file, bank, account, balance, extra = {}) => ({
     id: source,
+    account_issue: "",
+    company: "",
+    period: "2026-11",
     source,
     file,
     bank,
@@ -126,13 +148,15 @@ function syntheticDesk() {
         "ECOBANK",
         accounts[1].account,
         "39640.00",
-        { id: "1b", currency: "GHS" },
+        { id: "1b", currency: "GHS", matched: "B" },
       ),
     ],
     [
       row("two", pendingFile, "示例银行", "", "", {
         raw_account: "001-234-560-007",
         format: "summary",
+        account_issue: "账号不完整",
+        folder_hint: "示例分公司",
         format_name: "月度账户对账单",
         candidates: ["9043.50"],
         status: "pending",
@@ -170,9 +194,31 @@ function syntheticDesk() {
       }),
     ],
   ];
+  let scope;
+  function snapshot() {
+    state.receipts = state.month
+      ? accounts.map((a) => ({
+          account_id: a.id,
+          expected: scope ? scope.includes(a.id) : !a.closed,
+          received: state.rows.some(
+            (r) => r.matched === a.id && r.status !== "excluded",
+          ),
+          pending: false,
+          reason: "",
+        }))
+      : [];
+    state.pending = state.rows.filter((r) => r.account_issue);
+    return state;
+  }
   function change(p) {
     if (p.action === "settings") {
       state.allow_missing_bank = p.allow_missing_bank;
+    } else if (p.action === "scope") {
+      scope = p.ids;
+    } else if (p.action === "company") {
+      for (const a of accounts)
+        if (p.ids.includes(a.id))
+          Object.assign(a, { company: p.company, short_name: p.short_name });
     } else if (p.action === "move") {
       assert.equal(p.month, "2026-10");
       assert.equal(p.source, "one");
@@ -180,7 +226,14 @@ function syntheticDesk() {
     } else if (p.action === "review") {
       const target = state.rows.find((r) => r.id === p.id);
       assert(target);
+      if (target.status === "confirmed") {
+        assert.equal(p.remember, false);
+        assert.equal(p.account_id, "D");
+        state.rev++;
+        return snapshot();
+      }
       assert.equal(p.remember, true);
+      assert.equal(p.account_id, "");
       assert.equal(p.account, localNumber);
       assert.equal(p.balance, "9043.50");
       assert.equal(p.bank, "示例银行西区");
@@ -194,10 +247,17 @@ function syntheticDesk() {
         confirmed_month: state.month,
         status: "confirmed",
         matched: "D",
+        account_issue: "",
         issues: [],
       });
       accounts.push({
         id: "D",
+        company: "",
+        short_name: "",
+        closed: false,
+        source: "自动识别",
+        first_month: "2026-11",
+        last_month: "2026-11",
         account: p.account,
         bank: p.bank,
         currency: p.currency,
@@ -224,7 +284,7 @@ function syntheticDesk() {
       } else {
         assert.equal(p.currency, "EUR");
         assert.equal(p.account, "000123456008");
-        accounts.push({ ...p, id: "E" });
+        accounts.push({ ...p, id: "E", source: "手工新增" });
       }
     } else if (p.action === "forget") {
       assert.equal(p.id, "rule-D");
@@ -240,7 +300,7 @@ function syntheticDesk() {
       target.status = p.action === "exclude" ? "excluded" : "auto";
     } else throw Error("Unexpected lite_action " + p.action);
     state.rev++;
-    return state;
+    return snapshot();
   }
   function invoke(cmd, args = {}) {
     calls.push({ cmd, ...args });
@@ -265,7 +325,7 @@ function syntheticDesk() {
     }
     if (cmd === "lite_backup") return "示例资料/项目备份/对账单.db";
     assert.equal(args.month, home.active.last, cmd);
-    if (cmd === "lite_snapshot") return state;
+    if (cmd === "lite_snapshot") return snapshot();
     if (cmd === "lite_pick") {
       if (args.mode === "scan") return [];
       if (args.mode === "files")
@@ -293,7 +353,58 @@ function syntheticDesk() {
     }
     assert.equal(args.rev, state.rev, "stale task revision in " + cmd);
     if (cmd === "lite_action") return change(args.payload);
+    if (cmd === "lite_register_preview") {
+      const account = {
+        ...accounts[0],
+        id: "",
+        account: "000123456099",
+        source: "Excel 导入",
+        company: "远洋有限公司",
+        short_name: "远洋",
+      };
+      const file = args.kind === "excel" ? "银行台账.xlsx" : "历史对账单";
+      return {
+        token: "x",
+        file,
+        lines: [
+          { line: 2, kind: "new", reason: "", account, current: null },
+          {
+            line: 3,
+            kind: "conflict",
+            reason: "单位不一致",
+            account: { ...accounts[0], company: "其他单位" },
+            current: accounts[0],
+          },
+          {
+            line: 4,
+            kind: "invalid",
+            reason: "账号非文本",
+            account,
+            current: null,
+          },
+        ],
+      };
+    }
+    if (cmd === "lite_register_commit") {
+      assert.equal(args.token, "x");
+      assert.deepEqual(args.lines, [2]);
+      accounts.push({
+        ...accounts[0],
+        id: "F",
+        account: "000123456099",
+        source: "Excel 导入",
+        company: "远洋有限公司",
+        short_name: "远洋",
+      });
+      state.rev++;
+      return snapshot();
+    }
     if (cmd === "lite_export") {
+      if (["ledger", "checklist", "template"].includes(args.kind)) {
+        assert.equal(args.partial, false);
+        return { path: "示例资料/账户台账.xlsx", count: accounts.length };
+      }
+      assert(["standard", "details"].includes(args.kind));
       assert.equal(
         args.partial,
         state.rows.some((r) => r.status === "pending"),
@@ -386,9 +497,12 @@ try {
     await button("打开项目").waitFor();
   };
   await button("新建项目").waitFor();
-  await page.getByText("v0.2.1", { exact: true }).waitFor();
+  await page.getByText("v0.3.0", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button").count(), 2 + home.recent.length);
-  assert.deepEqual(calls.map(({ cmd }) => cmd), ["lite_home"]);
+  assert.deepEqual(
+    calls.map(({ cmd }) => cmd),
+    ["lite_home"],
+  );
   await capture("home");
   await click("打开项目"); // cancel the native dialog
   await click(/^管理中心/);
@@ -407,6 +521,10 @@ try {
   await noDialog();
   await page.getByRole("heading", { name: "创建第一个月份" }).waitFor();
   assert.equal(callsFor("lite_month").length, 0);
+  await click("账户台账");
+  await field("搜索账户", dialog).click();
+  await page.keyboard.press("Escape");
+  await noDialog();
   await click("新建月份");
   await field("对账单所属月份", dialog).fill("2026-10");
   await click("创建月份", dialog);
@@ -499,7 +617,10 @@ try {
     ["input", "export", "folder"],
   );
 
-  await click("复核", records.first());
+  await click("账户台账");
+  await click(/^待确认账户/, dialog);
+  await dialog.getByText("账号不完整").waitFor();
+  await click("核对原件", dialog);
   await field("原件内容", dialog)
     .getByText(/期末余额\s+9,043\.50/)
     .waitFor();
@@ -553,18 +674,28 @@ try {
     [true, false],
   );
 
-  await click("账号管理");
-  await click("新增账号", dialog);
+  await click("账户台账");
+  await click("新增账户", dialog);
   await field("银行账号", dialog).fill("000123456008");
   await field("开户行", dialog).fill("示例银行");
   await field("币种", dialog).fill("eur");
   await field("备注", dialog).fill("示例公司 · 欧元户");
-  await click("保存账号", dialog);
+  await field("开户单位", dialog).fill("示例有限公司");
+  await field("单位简称", dialog).fill("示例");
+  await field("已销户", dialog).click();
+  await click("保存账户", dialog);
   await dialog.getByText("000123456008", { exact: true }).waitFor();
   await button("编辑", dialog).first().click();
   await field("开户行", dialog).fill("Ecobank Ghana Limited");
-  await click("保存账号", dialog);
+  await click("保存账户", dialog);
   await dialog.getByText(/Ecobank Ghana Limited/).waitFor();
+  assert(state.accounts.at(-1).closed);
+  await dialog.getByRole("checkbox", { name: /选择 STANBIC/ }).check();
+  await click(/^批量填写单位/, dialog);
+  await field("开户单位", dialog).fill("海港有限公司");
+  await field("单位简称", dialog).fill("海港");
+  await click("保存单位", dialog);
+  await dialog.getByText(/海港有限公司/).waitFor();
   await capture("accounts");
   await click(/^格式记忆/, dialog);
   await dialog.getByText("001-234-560-007", { exact: true }).waitFor();
@@ -578,6 +709,42 @@ try {
   await page.keyboard.press("Escape");
   await noDialog();
 
+  await click("应收清单");
+  await capture("scope");
+  await dialog.getByRole("checkbox", { name: /选择 STANBIC/ }).uncheck();
+  await click("保存本月清单", dialog);
+  await noDialog();
+  assert(!state.receipts.find((r) => r.account_id === "C").expected);
+  await filter("未收到");
+  await page
+    .getByRole("table", { name: "未收到对账单的账户" })
+    .getByText("001234560011")
+    .waitFor();
+  await filter("全部");
+  await query.fill(localNumber);
+  await expectRows(1);
+  await click("查看", records.first());
+  await dialog.locator(".pick-known").click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: localNumber })
+    .click();
+  await click("保存确认", dialog);
+  await noDialog();
+  await query.fill("");
+  await expectRows(7);
+  for (const name of ["对账单明细", "月度收件清单", "账户台账"]) {
+    await click("更多导出选项");
+    await menu(name);
+    await click("完成", dialog);
+    await noDialog();
+  }
+  assert.deepEqual(
+    callsFor("lite_export")
+      .slice(-3)
+      .map((c) => c.kind),
+    ["details", "checklist", "ledger"],
+  );
   await click("更多操作", records.first());
   await menu("转到其他月份");
   await dialog.getByText(/共 2 条记录/).waitFor();
@@ -594,12 +761,35 @@ try {
   await noDialog();
   await empty.waitFor();
   assert.equal(state.rows.length, 0);
-  assert.equal(state.accounts.length, 5);
+  assert.equal(state.accounts.length, 6);
   assert.equal(state.rules.length, 1);
-  await click("账号管理");
+  await click("账户台账");
   await dialog.getByText("000123456008", { exact: true }).waitFor();
   await click(/^格式记忆/, dialog);
   await dialog.getByText("多账户对账单", { exact: true }).waitFor();
+  await click(/^账户清单/, dialog);
+  await click("台账工具");
+  await menu("获取台账模板");
+  await dialog.getByText("账户台账模板已就绪").waitFor();
+  await click("完成", dialog);
+  await click("台账工具");
+  await menu("从历史对账单建档");
+  await dialog.getByText("历史对账单", { exact: true }).waitFor();
+  await click("取消", dialog);
+  await click("导入台账", dialog);
+  await dialog.getByText("银行台账.xlsx").waitFor();
+  await capture("import");
+  assert(
+    !(await dialog.getByRole("checkbox", { name: "导入第 3 行" }).isChecked()),
+  );
+  assert(
+    await dialog.getByRole("checkbox", { name: "导入第 4 行" }).isDisabled(),
+  );
+  await click("导入所选 1 行", dialog);
+  await dialog
+    .getByRole("table", { name: "账户清单" })
+    .getByText("000123456099", { exact: true })
+    .waitFor();
   assert.deepEqual(errors, []);
   console.log("Lite UI smoke passed");
 } finally {

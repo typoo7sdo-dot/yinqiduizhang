@@ -7,8 +7,8 @@ pub(super) fn line(s: &str) -> String {
         .replace("帐号", "账号")
         .replace("银行卡号", "账号")
         .replace("卡号", "账号");
-    // Standalone transaction counterparties must not supply a bank identity.
-    if rx!(r"^(?:(?:对方|收款人|付款人|交易对手|转入方|转出方) *(?:开户行|开户银行|银行名称)|(?:PAYEE|BENEFICIARY|COUNTERPARTY) BANK(?: NAME)?) *:").is_match(&s) {
+    // Standalone counterparties must not supply any account identity.
+    if rx!(r"^(?:(?:对方|收款人|付款人|交易对手|转入方|转出方) *(?:开户行|开户银行|银行名称|户名|账户名称|账号)|(?:PAYEE|BENEFICIARY|COUNTERPARTY|PAYER|RECEIVER|SENDER) (?:BANK(?: NAME)?|ACCOUNT (?:NUMBER|NO\.?|NAME|HOLDER)))(?: *:| +)").is_match(&s) {
         return String::new();
     }
     let s = rx!(r"^(?:银行)?(?:账户号码?|账户编号|存款账号|结算账号|账号) *[:：]? *")
@@ -245,6 +245,91 @@ pub(super) fn complete(row: &mut Row, lines: &[&str], p: Period) {
     }
 }
 
+fn company(value: &str) -> Option<String> {
+    let s = value.trim();
+    if !s.chars().any(char::is_alphabetic)
+        || s.starts_with(['=', '+', '-', '@'])
+        || s.contains(['*', '＊', '•', '…', ':', '：'])
+        || matches!(
+            crate::norm(s).as_str(),
+            "NA" | "N/A" | "NONE" | "NULL" | "户名" | "开户单位"
+        )
+    {
+        return None;
+    }
+    crate::lite::field(s, "开户单位", 200).ok()
+}
+
+// Only read owner labels in the statement header, keeping the case in the
+// original text. A shared page can hold independent account blocks. Without a
+// clear boundary leave the name blank rather than borrow a neighbouring name.
+pub(super) fn holder(texts: &[String], row: &mut Row) {
+    let mut owner = None::<String>;
+    let mut label = |value: &str| {
+        let Some(name) = company(value) else { return };
+        add(&mut row.evidence, format!("开户单位原文 · {name}"));
+        if owner
+            .as_ref()
+            .is_some_and(|old| crate::norm(old) != crate::norm(&name))
+        {
+            add(&mut row.issues, "原件有多个开户单位，请核对账户归属");
+        } else {
+            owner = Some(name);
+        }
+    };
+    let text = texts.iter().flat_map(|s| s.lines());
+    let numbers: BTreeSet<_> = text
+        .clone()
+        .filter_map(|s| bank::account(&line(s)))
+        .collect();
+    let shared = numbers.len() > 1;
+    let mut belongs = !shared;
+    let mut header = true;
+    let mut opening_table = false;
+    let mut seen_number = false;
+    let mut before_numbers = false;
+    for original in text {
+        let s = original.split_whitespace().collect::<Vec<_>>().join(" ");
+        let upper = bank::normalize(&s);
+        if let Some(number) = bank::account(&line(original)) {
+            belongs = number == row.raw_account;
+            seen_number = true;
+            header = true;
+            continue;
+        }
+        if upper.contains("ACCOUNT NUMBER ACCOUNT NAME OPENING AVAILABLE OPENING LEDGER TOTAL CREDITS TOTAL DEBITS") {
+            opening_table=true;
+            continue;
+        }
+        if opening_table {
+            if let Some(c) = rx!(r"^\d+ ([0-9]{5,46}) (.+?) ([A-Z]{3}) [-+(0-9]").captures(&s) {
+                if c[1] == row.raw_account && c[3] == row.currency {
+                    label(&c[2]);
+                }
+            }
+            continue;
+        }
+        if rx!(r"交易日期|发生日期|(?:POSTING |VALUE |TRANSACTION )?DATE.*(?:DEBIT|CREDIT|DESCRIPTION)|^\d{1,4}[-./年]\d{1,2}[-./月]").is_match(&upper) {
+            header=false;
+        }
+        if !header {
+            continue;
+        }
+        let Some(c)=rx!(r"(?i)^(?:开户单位(?:名称)?|账户名称|户名|ACCOUNT (?:NAME|HOLDER(?: NAME)?))(?: *[:：] *| +)(.+)$").captures(&s) else { continue };
+        if !seen_number && shared {
+            before_numbers = true;
+        }
+        if !belongs || before_numbers {
+            continue;
+        }
+        let name=rx!(r"(?i) (?:CURRENT AVAILABLE|ACCOUNT (?:TYPE|NUMBER|NO\.?)|CURRENCY|BALANCE|开户行|币种|账号) *[:：]").split(&c[1]).next().unwrap_or_default();
+        label(name);
+    }
+    if !row.issues.iter().any(|s| s.contains("多个开户单位")) {
+        row.company = owner.unwrap_or_default();
+    }
+}
+
 /// A spreadsheet can list several statements (one row per expressly labelled
 /// closing balance). Identify fields from headers, never infer by numeric shape.
 pub(super) fn table(text: &str, page: usize) -> Option<Vec<Row>> {
@@ -302,6 +387,15 @@ pub(super) fn table(text: &str, page: usize) -> Option<Vec<Row>> {
             "BANQUE",
         ]);
         let cc = field(&["币种", "货币", "CURRENCY"]);
+        let holder = field(&[
+            "开户单位",
+            "开户单位名称",
+            "户名",
+            "账户名称",
+            "ACCOUNTNAME",
+            "ACCOUNTHOLDER",
+            "ACCOUNTHOLDERNAME",
+        ]);
         let mut rows = vec![];
         for (n, s) in text.lines().enumerate().skip(i + 1) {
             if s.trim().is_empty() {
@@ -316,6 +410,7 @@ pub(super) fn table(text: &str, page: usize) -> Option<Vec<Row>> {
                 end_page: page,
                 bank: bank_col.map(get).unwrap_or_default().into(),
                 currency: cc.map(get).unwrap_or_default().to_uppercase(),
+                company: holder.and_then(|i| company(get(i))).unwrap_or_default(),
                 balance: bank::first_money(&bank::normalize(get(b)))
                     .map(|v| v.to_string())
                     .unwrap_or_default(),
@@ -332,7 +427,7 @@ pub(super) fn table(text: &str, page: usize) -> Option<Vec<Row>> {
             if ambiguous(&date, false) {
                 add(&mut row.issues, "请核实原表中的日期顺序")
             }
-            if rx!(r"^[A-Z]{0,3}[0-9]{5,46}$").is_match(&raw) {
+            if !raw.starts_with("XX") && rx!(r"^[A-Z]{0,3}[0-9]{5,46}$").is_match(&raw) {
                 row.raw_account = raw;
             } else {
                 add(&mut row.issues, "请核实原表中的完整账号")

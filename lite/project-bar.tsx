@@ -76,7 +76,7 @@ export function ProjectBar({
           disabled={disabled || !desk.data}
           onClick={manage}
         >
-          账号管理
+          账户台账
         </Button>
         <Button
           type="text"
@@ -227,7 +227,7 @@ function AddMonth({ project, desk, close }: Props & { close: () => void }) {
       <p className="small">
         {exists
           ? "项目内已有该月份，可直接打开。"
-          : "每月单独保存原件和导出文件，账号簿和格式记忆在项目内共享。"}
+          : "应收清单沿用之前最近一个月的选择，首次默认勾选全部正常账户。可在当月单独调整。"}
       </p>
     </Modal>
   );

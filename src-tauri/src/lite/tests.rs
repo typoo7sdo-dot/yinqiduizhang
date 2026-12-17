@@ -176,7 +176,9 @@ fn account_memory_uses_the_new_statement_and_survives_restart() -> Res<()> {
             ..Default::default()
         },
     )?;
-    assert!(t.accounts.is_empty());
+    assert_eq!(t.accounts.len(), 1);
+    assert_eq!(t.accounts[0].account, "000123456799");
+    assert_eq!(t.accounts[0].source, "自动识别");
     Ok(())
 }
 
@@ -337,6 +339,8 @@ fn independent_projects_lock_relocate_and_reject_a_wrong_database() -> Res<()> {
     let relative = std::path::Path::new("公司甲/支行乙");
     lib.import(&source, relative, false, local)?;
     let s = lib.snapshot()?;
+    assert_eq!(s.accounts[0].folder_hint, "支行乙");
+    assert!(s.accounts[0].company.is_empty() && s.accounts[0].used);
     let input = lib.input_folder()?;
     assert_eq!(
         fs::read(&source).map_err(err)?,
@@ -374,7 +378,10 @@ fn independent_projects_lock_relocate_and_reject_a_wrong_database() -> Res<()> {
     let peer = other.select("2026-12")?;
     peer.read(&source, local)?;
     let b = peer.snapshot()?;
-    assert!(b.accounts.is_empty() && b.rules.is_empty() && !b.allow_missing_bank);
+    assert!(b.rules.is_empty() && !b.allow_missing_bank);
+    assert_eq!(b.accounts.len(), 1);
+    assert_eq!(b.accounts[0].account, "0001234567");
+    assert_ne!(b.accounts[0].account, s.accounts[0].account);
     assert_eq!(b.rows[0].account, "0001234567");
     let next = a.select("2027-01")?;
     assert!(lib.snapshot().is_err());
@@ -434,6 +441,7 @@ fn scan_only_new_originals_move_month_and_skip_retained_files() -> Res<()> {
     assert!(nov.scan()?.is_empty());
     let s = nov.snapshot()?;
     assert_eq!(s.rows[0].status, "pending");
+    assert!(s.receipts[0].pending && !s.receipts[0].received);
     assert!(nov.export(s.rev, true).is_err());
     let mv = || Action {
         action: "move".into(),
@@ -447,10 +455,12 @@ fn scan_only_new_originals_move_month_and_skip_retained_files() -> Res<()> {
     assert!(nov.action(s.rev, mv()).is_err());
     let empty = nov.action(nov.snapshot()?.rev, mv())?;
     assert!(empty.rows.is_empty() && nov.scan()?.is_empty() && orig.exists());
+    assert!(!empty.receipts[0].received);
     let oct = a.select("2026-10")?;
     assert!(oct.scan()?.is_empty());
     let s = oct.snapshot()?;
     assert_eq!(s.rows[0].status, "auto");
+    assert!(s.receipts[0].received);
     assert!(oct.input_folder()?.join("公司/测试.xlsx").is_file());
     assert!(oct.export(s.rev, false).is_ok());
     let empty = oct.action(
@@ -554,5 +564,307 @@ fn local_statements_only() -> Res<()> {
     assert_eq!(s2.rows, s.rows);
     eprintln!("Review categories (may overlap): {reasons:?}");
     eprintln!("Lite verification: {} files, {pages} pages, {} rows, nonempty fields {fields:?}, {auto} ready and exported. Repeat scan and restart verified.",paths.len(),s.rows.len());
+    Ok(())
+}
+
+fn account_action(number: &str) -> Action {
+    Action {
+        action: "account".into(),
+        account: number.into(),
+        bank: "DEMO".into(),
+        currency: "USD".into(),
+        ..Default::default()
+    }
+}
+fn choose(ids: &[&str]) -> Action {
+    Action {
+        action: "scope".into(),
+        ids: ids.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn project_register_before_month_and_inherited_empty_scope() -> Res<()> {
+    let temp = Temp::new()?;
+    let p = LiteProject::create(&temp.0, "小组甲")?;
+    let desk = p.current("")?;
+    assert!(p.root.join("账户台账/账户台账模板.xlsx").is_file());
+    let s = desk.action(desk.snapshot()?.rev, account_action("0000000188"))?;
+    let s = desk.action(s.rev, account_action("0000000189"))?;
+    assert!(s.receipts.is_empty() && p.months()?.is_empty());
+    assert_eq!(desk.report(s.rev, false, "ledger")?.count, 2);
+    assert!(desk.report(s.rev, false, "checklist").is_err());
+    assert!(desk.action(s.rev, choose(&[])).is_err());
+    let nov = p.select("2026-11")?;
+    assert!(desk.snapshot().is_err());
+    let s = nov.snapshot()?;
+    assert_eq!(s.receipts.len(), 2);
+    assert!(s.receipts.iter().all(|r| r.expected && !r.received));
+    let first = s.accounts[0].id.clone();
+    assert!(nov.action(s.rev, choose(&["no-such-account"])).is_err());
+    let s = nov.action(s.rev, choose(&[&first]))?;
+    assert_eq!(s.receipts.iter().filter(|r| r.expected).count(), 1);
+    let oct = p.select("2026-10")?;
+    assert!(oct.snapshot()?.receipts.iter().all(|r| r.expected));
+    let dec = p.select("2026-12")?;
+    let s = dec.snapshot()?;
+    assert!(s.receipts[0].expected && !s.receipts[1].expected);
+    let s = dec.action(s.rev, choose(&[]))?;
+    let s = dec.action(s.rev, account_action("0000000190"))?;
+    assert!(s.receipts.iter().all(|r| !r.expected));
+    let root = p.root.clone();
+    drop((p, oct, nov, dec, desk));
+    let p = LiteProject::open(&root)?;
+    assert!(p
+        .current("2026-12")?
+        .snapshot()?
+        .receipts
+        .iter()
+        .all(|r| !r.expected));
+    assert!(p
+        .select("2027-01")?
+        .snapshot()?
+        .receipts
+        .iter()
+        .all(|r| !r.expected));
+    assert_eq!(
+        p.select("2026-11")?
+            .snapshot()?
+            .receipts
+            .iter()
+            .filter(|r| r.expected)
+            .count(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn closed_account_keeps_prior_receipts_and_new_statement_needs_confirmation() -> Res<()> {
+    let temp = Temp::new()?;
+    let p = LiteProject::create(&temp.0, "小组乙")?;
+    let nov = p.select("2026-11")?;
+    let old = fixture(&temp.0, "nov", "00001234567", "0.01", "2026-11-30")?;
+    nov.read(&old, local)?;
+    let s = nov.snapshot()?;
+    assert_eq!(s.accounts.len(), 1);
+    assert!(s.accounts[0].company.is_empty());
+    assert!(s.receipts[0].expected && s.receipts[0].received && !s.receipts[0].pending);
+    let id = s.accounts[0].id.clone();
+    assert!(nov
+        .action(
+            s.rev,
+            Action {
+                action: "delete_account".into(),
+                id: id.clone(),
+                ..Default::default()
+            }
+        )
+        .is_err());
+    let update = |closed| Action {
+        id: id.clone(),
+        closed,
+        company: "示例单位".into(),
+        short_name: "示例".into(),
+        ..account_action("00001234567")
+    };
+    let s = nov.action(s.rev, update(true))?;
+    assert!(s.receipts[0].received && s.receipts[0].expected);
+    assert_eq!(s.accounts[0].last_month, "2026-11");
+    let dec = p.select("2026-12")?;
+    let new = fixture(&temp.0, "dec", "00001234567", "0.02", "2026-12-31")?;
+    dec.read(&new, local)?;
+    let s = dec.snapshot()?;
+    assert!(!s.receipts[0].expected && !s.receipts[0].received);
+    assert_eq!(s.accounts.len(), 1);
+    assert_eq!(s.pending.len(), 1);
+    assert!(s.pending[0].account_issue.contains("销户"));
+    assert_eq!(s.pending[0].period, "2026-12");
+    assert!(dec.export(s.rev, false).is_err());
+    assert!(p.select("2026-11")?.snapshot()?.receipts[0].received);
+    let dec = p.select("2026-12")?;
+    let s = dec.action(dec.snapshot()?.rev, update(false))?;
+    assert!(s.receipts[0].received && !s.receipts[0].expected);
+    assert_eq!(s.accounts[0].first_month, "2026-11");
+    assert_eq!(s.accounts[0].last_month, "2026-12");
+    let s = dec.action(s.rev, choose(&[&id]))?;
+    assert!(s.receipts[0].received && s.receipts[0].expected);
+    assert!(p.select("2027-01")?.snapshot()?.receipts[0].expected);
+    Ok(())
+}
+
+#[test]
+fn duplicate_balance_missing_source_exclusion_and_report_are_consistent() -> Res<()> {
+    let temp = Temp::new()?;
+    let lib = LiteProject::create(&temp.0, "小组丙")?.select("2027-03")?;
+    let a = fixture(&temp.0, "source-a", "0001234500", "100", "2027-03-31")?;
+    let b = fixture(&temp.0, "source-b", "0001234500", "200", "2027-03-31")?;
+    lib.read(&a, local)?;
+    lib.read(&b, local)?;
+    let s = lib.snapshot()?;
+    assert_eq!(s.receipts.len(), 1);
+    assert!(
+        s.receipts[0].received && s.receipts[0].pending && s.receipts[0].reason.contains("冲突")
+    );
+    let s = lib.action(
+        s.rev,
+        Action {
+            action: "exclude".into(),
+            id: s.rows[0].id.clone(),
+            ..Default::default()
+        },
+    )?;
+    assert!(s.receipts[0].received && !s.receipts[0].pending);
+    let s = lib.action(
+        s.rev,
+        Action {
+            action: "company".into(),
+            ids: vec![s.accounts[0].id.clone()],
+            company: "示例公司".into(),
+            short_name: "示例".into(),
+            ..Default::default()
+        },
+    )?;
+    assert!(lib.report(s.rev, false, "details").is_err());
+    let report = lib.report(s.rev, true, "details")?;
+    assert!(report.path.ends_with("对账单明细_2027年03月_部分导出.xlsx"));
+    let actual = engine::excel(&fs::read(&report.path).map_err(err)?)?;
+    assert!(actual.texts[0].contains("示例公司\tDEMO\t0001234500\tUSD\t200\t2027-03-31"));
+    let file = lib.input_folder()?.join("source-b.xlsx");
+    fs::write(&file, b"tampered").map_err(err)?;
+    let s = lib.snapshot()?;
+    assert!(!s.receipts[0].received && s.receipts[0].pending);
+    assert!(s.accounts[0].last_month.is_empty());
+    assert!(lib.report(s.rev, true, "details").is_err());
+    let checklist = lib.report(s.rev, false, "checklist")?;
+    let x = engine::excel(&fs::read(&checklist.path).map_err(err)?)?;
+    assert!(x.texts[0].contains("未收到") && x.texts[0].contains("原件已变更"));
+    fs::copy(&b, &file).map_err(err)?;
+    assert!(lib.snapshot()?.receipts[0].received);
+    let s = lib.action(
+        s.rev,
+        Action {
+            action: "remove".into(),
+            source: s.rows[1].source.clone(),
+            ..Default::default()
+        },
+    )?;
+    assert!(s.receipts[0].expected && !s.receipts[0].received);
+    Ok(())
+}
+
+#[test]
+fn excel_preview_before_first_month_rejects_file_and_revision_changes() -> Res<()> {
+    let temp = Temp::new()?;
+    let p = LiteProject::create(&temp.0, "小组丁")?;
+    let lib = p.current("")?;
+    let rev = lib.snapshot()?.rev;
+    let input = temp.0.join("原表.xlsx");
+    let sample = Account {
+        bank: "DEMO".into(),
+        currency: "USD".into(),
+        account: "00011234567890000012".into(),
+        company: "示例公司".into(),
+        ..Default::default()
+    };
+    let bytes = register_excel::ledger(&[sample.clone()])?;
+    fs::write(&input, &bytes).map_err(err)?;
+    let draft = lib.register_preview(rev, Some(&input))?;
+    assert_eq!(draft.lines[0].kind, "new");
+    assert!(lib.snapshot()?.accounts.is_empty());
+    fs::write(&input, b"changed").map_err(err)?;
+    assert!(lib.register_commit(rev, &draft, &[2]).is_err());
+    fs::write(&input, &bytes).map_err(err)?;
+    assert!(lib.register_commit(rev, &draft, &[999]).is_err());
+    let s = lib.register_commit(rev, &draft, &[2])?;
+    assert_eq!(s.accounts[0].account, sample.account);
+    assert_eq!(s.accounts[0].source, "Excel 导入");
+    assert_eq!(
+        fs::read(p.root.join("账户台账/导入原表/原表.xlsx")).map_err(err)?,
+        bytes
+    );
+    assert!(lib.register_commit(rev, &draft, &[2]).is_err());
+    let preview = lib.register_preview(s.rev, Some(&input))?;
+    assert_eq!(preview.lines[0].kind, "duplicate");
+    assert!(lib.register_commit(s.rev, &preview, &[2]).is_err());
+    let changed = Account {
+        company: "另一个单位".into(),
+        closed: true,
+        ..sample
+    };
+    fs::write(&input, register_excel::ledger(&[changed])?).map_err(err)?;
+    let preview = lib.register_preview(s.rev, Some(&input))?;
+    assert_eq!(preview.lines[0].kind, "conflict");
+    assert_eq!(lib.snapshot()?.accounts[0].company, "示例公司");
+    let s = lib.register_commit(s.rev, &preview, &[2])?;
+    assert_eq!(s.accounts.len(), 1);
+    assert!(s.accounts[0].closed && s.accounts[0].company == "另一个单位");
+    assert!(p.root.join("账户台账/导入原表/原表_V2.xlsx").exists());
+    let ledger = lib.report(s.rev, false, "ledger")?;
+    assert!(ledger.path.ends_with("账户台账.xlsx"));
+    assert!(lib
+        .report(s.rev, false, "ledger")?
+        .path
+        .ends_with("_V2.xlsx"));
+    Ok(())
+}
+
+#[test]
+fn v1_book_upgrade_backs_up_once_and_history_requires_consent() -> Res<()> {
+    let temp = Temp::new()?;
+    let project = LiteProject::create(&temp.0, "存量项目")?;
+    let lib = project.select("2026-09")?;
+    let orig = fixture(&temp.0, "old", "0000077777", "0", "2026-09-30")?;
+    lib.read(&orig, local)?;
+    let root = project.root.clone();
+    let manifest = root.join(".bankdesk/lite-project.json");
+    let mut m: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest).map_err(err)?).map_err(err)?;
+    m["version"] = 1.into();
+    fs::write(&manifest, serde_json::to_vec(&m).map_err(err)?).map_err(err)?;
+    let old = r#"{"accounts":[{"id":"8","bank":"DEMO","currency":"USD","account":"000888881","note":"保留"}],"seq":8}"#;
+    project
+        .db()?
+        .execute("UPDATE lite_project SET shared=?1", [old])
+        .map_err(err)?;
+    drop((lib, project));
+    let p = LiteProject::open(&root)?;
+    let lib = p.current("2026-09")?;
+    let s = lib.snapshot()?;
+    assert_eq!(s.accounts.len(), 1);
+    assert_eq!(s.accounts[0].note, "保留");
+    assert_eq!(s.pending.len(), 1);
+    let backups = || -> Res<Vec<_>> {
+        Ok(fs::read_dir(root.join("项目备份"))
+            .map_err(err)?
+            .flatten()
+            .map(|p| p.path())
+            .collect())
+    };
+    assert_eq!(backups()?.len(), 2);
+    let backup = backups()?
+        .into_iter()
+        .find(|p| p.extension().unwrap() == "db")
+        .unwrap();
+    let old_db = crate::project::connect(&backup, true)?;
+    assert_eq!(
+        old_db
+            .query_row("SELECT shared FROM lite_project", [], |r| r
+                .get::<_, String>(0))
+            .map_err(err)?,
+        old
+    );
+    drop(old_db);
+    let draft = lib.register_preview(s.rev, None)?;
+    assert_eq!(draft.lines.len(), 1);
+    assert_eq!(lib.snapshot()?.accounts.len(), 1);
+    let s = lib.register_commit(s.rev, &draft, &[1])?;
+    assert_eq!(s.accounts.len(), 2);
+    assert!(s.pending.is_empty() && s.receipts[1].received);
+    assert!(lib.register_preview(s.rev, None)?.lines.is_empty());
+    drop((lib, p));
+    let _p = LiteProject::open(&root)?;
+    assert_eq!(backups()?.len(), 2);
     Ok(())
 }

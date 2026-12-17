@@ -1,0 +1,192 @@
+/* The statement grid retains the original four financial columns. */
+.ledger {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.ledger-title {
+  padding-block: clamp(12px, 2.5vh, 24px);
+}
+.collection-bar {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  padding: 8px 20px;
+  color: var(--muted);
+}
+.collection-bar .line {
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.collection-bar strong {
+  font: 600 18px var(--digits);
+  margin: 0 4px;
+}
+.collection-bar + .grid-panel {
+  border-radius: 0 0 12px 12px;
+  border-top: none;
+}
+.collection-bar .ant-btn {
+  padding-inline: 0;
+}
+.missing,
+.register small.missing {
+  color: var(--warn);
+}
+.export-menu {
+  display: inline-flex;
+  margin-left: 4px;
+}
+.export-menu .ant-btn-primary {
+  margin-left: 0;
+}
+.export-menu .ant-btn:first-child {
+  border-radius: 7px 0 0 7px;
+}
+.export-menu .ant-btn:last-child {
+  border-radius: 0 7px 7px 0;
+  border-left-color: #ffffff59;
+}
+.grid-foot .ant-btn[hidden] {
+  display: none;
+}
+
+/* Account register, account import and monthly checklist */
+.account-scroll {
+  overflow: auto;
+  min-height: 0;
+}
+.account-table {
+  border-spacing: 0;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+}
+.account-table th,
+.account-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  min-width: 68px;
+  overflow-wrap: anywhere;
+}
+.account-table th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: var(--paper);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.account-table tbody tr:hover {
+  background: var(--paper);
+}
+.account-table tr[aria-selected="true"] {
+  background: #f0f8f3;
+}
+.account-table small {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.account-table .check-cell {
+  min-width: 44px;
+  width: 44px;
+  text-align: center;
+}
+.account-table .acct-cell {
+  font-size: 14px;
+}
+.account-table .actions {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.account-table .rule-link {
+  color: var(--green);
+  display: block;
+  font-size: 13px;
+  margin-top: 4px;
+}
+.account-table .rule-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.account-table td:has(.acct-cell) {
+  min-width: 140px;
+}
+.account-table td:has(.status) {
+  min-width: 84px;
+}
+.account-table.preview-table td:last-child {
+  min-width: 144px;
+}
+.register .account-scroll,
+.register .catalog-list {
+  height: min(51vh, 540px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.register .catalog-list {
+  padding-inline: 16px;
+}
+.register .catalog-row + .no-rows {
+  display: none;
+}
+.register .catalog-head,
+.register .catalog-caption,
+.register .actions {
+  flex-wrap: wrap;
+  height: auto;
+}
+.register .catalog-head {
+  min-height: 56px;
+}
+.register .catalog-head .list-tabs {
+  min-height: 56px;
+}
+.register .account-table .actions {
+  flex-wrap: nowrap;
+}
+.register-filters .ant-select {
+  min-width: 110px;
+}
+.register-filters .bank-filter {
+  width: 160px;
+}
+.register-summary {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.account-edit .line {
+  margin-top: 16px;
+}
+.account-edit .line label {
+  margin: 0;
+}
+@media (max-height: 740px) {
+  .register .account-scroll,
+  .register .catalog-list {
+    height: min(46vh, 308px);
+  }
+  .collection-bar {
+    padding: 4px 16px;
+  }
+}
+@media (max-width: 940px) {
+  .register .catalog-head,
+  .register .catalog-caption {
+    padding-bottom: 8px;
+  }
+  .collection-bar .line {
+    gap: 8px;
+  }
+  .collection-bar {
+    padding-inline: 12px;
+  }
+  .ledger-title,
+  .filters {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 8px;
+  }
+}

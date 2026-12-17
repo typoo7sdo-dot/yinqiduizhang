@@ -10,6 +10,8 @@ import {
   type NewProject,
   type Project,
   type ExportResult,
+  type ExportKind,
+  type RegisterPreview,
   type ImportSummary,
   type OpenTarget,
   type PickMode,
@@ -44,7 +46,6 @@ export function useDesk() {
     }
   }
   async function snapshot(selected: Project) {
-    if (!selected.last) return;
     try {
       const next = await invoke<Snapshot>("lite_snapshot", {
         session: selected.session,
@@ -127,6 +128,46 @@ export function useDesk() {
         okText: "完成",
       });
     });
+  function update(next: Snapshot) {
+    if (data && next.month) {
+      const known = new Set(data.accounts.map((a) => a.id));
+      for (const a of next.accounts) if (a.closed) known.add(a.id);
+      const additions = next.receipts.filter(
+        (r) => !r.expected && !known.has(r.account_id),
+      );
+      if (additions.length)
+        void message.info({
+          content:
+            "有 " +
+            additions.length +
+            " 个新账户未列入本月应收，请在「应收清单」中勾选。",
+          duration: 6,
+        });
+    }
+    setData(next);
+    return next;
+  }
+  const previewRegister = (kind: "excel" | "history") =>
+    run("正在核对台账", async () => {
+      if (!scope || !data) return;
+      return invoke<RegisterPreview | null>("lite_register_preview", {
+        ...scope,
+        rev: data.rev,
+        kind,
+      });
+    });
+  const commitRegister = (token: string, lines: number[]) =>
+    run("正在导入台账", async () => {
+      if (!scope || !data) return;
+      return update(
+        await invoke<Snapshot>("lite_register_commit", {
+          ...scope,
+          rev: data.rev,
+          token,
+          lines,
+        }),
+      );
+    });
   const apply = (payload: Change) =>
     run("正在保存", async () => {
       if (!data || !scope) return;
@@ -135,8 +176,7 @@ export function useDesk() {
         rev: data.rev,
         payload,
       });
-      setData(next);
-      return next;
+      return update(next);
     });
 
   const pick = (mode: PickMode) =>
@@ -183,7 +223,8 @@ export function useDesk() {
           }
           report.done++;
         }
-        await snapshot(project);
+        const next = await snapshot(project);
+        if (next) update(next);
       } finally {
         setProgress(undefined);
       }
@@ -197,11 +238,12 @@ export function useDesk() {
     stop.current = true;
     setProgress((p) => p && { ...p, pausing: true });
   }
-  async function saveExcel(filtered: boolean) {
+  async function saveExcel(filtered = false, kind: ExportKind = "standard") {
     if (!data || !scope || locked.current) return;
     const { ready, pending, excluded } = summary(data.rows);
-    if (!ready) return;
-    if (pending || excluded || filtered) {
+    const statements = kind === "standard" || kind === "details";
+    if (statements && !ready) return;
+    if (statements && (pending || excluded || filtered)) {
       const yes = await modal.confirm({
         title: "导出 " + ready + " 条可用记录？",
         content: (
@@ -220,7 +262,11 @@ export function useDesk() {
                 。有冲突的整组记录均不导出。
               </p>
             )}
-            <p>Excel 仅含开户行、账号、余额、日期四列。</p>
+            <p>
+              {kind === "standard"
+                ? "Excel 仅含开户行、账号、余额、日期四列。"
+                : "明细另含开户单位和币种，未补全的信息留空。"}
+            </p>
           </>
         ),
         okText: pending || excluded ? "确认部分导出" : "确认导出",
@@ -232,9 +278,10 @@ export function useDesk() {
       const receipt = await invoke<ExportResult>("lite_export", {
         ...scope,
         rev: data.rev,
-        partial: pending > 0 || excluded > 0,
+        kind,
+        partial: statements && (pending > 0 || excluded > 0),
       });
-      setReceipt(receipt);
+      setReceipt({ ...receipt, kind });
     });
   }
   const open = (kind: OpenTarget) =>
@@ -258,6 +305,8 @@ export function useDesk() {
     result,
     receipt,
     saveExcel,
+    previewRegister,
+    commitRegister,
     open,
     closeResult: () => setResult(undefined),
     closeReceipt: () => setReceipt(undefined),

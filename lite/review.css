@@ -125,7 +125,7 @@
   align-items: center;
 }
 .pick-known {
-  width: 104px;
+  width: 120px;
   flex: none;
 }
 .pick-known .ant-select-selection-placeholder {

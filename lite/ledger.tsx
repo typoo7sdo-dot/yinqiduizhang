@@ -3,6 +3,7 @@ import { App, Button, Dropdown, Input, Modal, Select } from "antd";
 import {
   AlertCircle,
   CheckCheck,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleMinus,
@@ -30,11 +31,13 @@ import {
   balanceText,
 } from "./model";
 import { StatementArt } from "./brand";
+import { CollectionBar, due, MissingAccounts } from "./checklist";
 
 const filters = [
-  ["all", "全部"],
+  ["all", "全部对账单"],
   ["pending", "待复核"],
-  ["ready", "可导出"],
+  ["missing", "未收到"],
+  ["ready", "已完成"],
   ["excluded", "已排除"],
 ] as const;
 type Filter = (typeof filters)[number][0];
@@ -146,7 +149,7 @@ export function useRecordAction(desk: Desk, data: Snapshot) {
               {clear
                 ? "将清空本月 " +
                   data.rows.length +
-                  " 条记录，保留原件、账号簿、格式记忆和已导出的文件。"
+                  " 条记录，保留原件、账户台账、格式记忆和已导出的文件。"
                 : remove
                   ? "将移除这份文件的 " +
                     count +
@@ -268,25 +271,38 @@ export function Ledger({ data, desk, open }: GridProps) {
   const [query, setQuery] = useState("");
   const [moving, move] = useState<Entry>();
   const [filter, setFilter] = useState<Filter>("all");
-  const count = useMemo(() => summary(data.rows), [data]);
+  const count = useMemo(
+    () => ({ ...summary(data.rows), missing: due(data).missing }),
+    [data],
+  );
+  const accounts = useMemo(
+    () => new Map(data.accounts.map((a) => [a.id, a])),
+    [data],
+  );
   const files = new Set(data.rows.map((r) => r.source)).size;
   const change = useRecordAction(desk, data);
   const active = filter === "all" || count[filter] ? filter : "all";
-  const rows = data.rows.filter(
-    (r) =>
-      (active === "all" || status(r) === active) &&
-      includesQuery(
-        query,
-        r.account,
-        r.raw_account,
-        r.file,
-        r.bank,
-        r.raw_bank || "",
-        r.date,
-        r.currency,
-      ),
-  );
+  const rows =
+    active === "missing"
+      ? []
+      : data.rows.filter(
+          (r) =>
+            (active === "all" || status(r) === active) &&
+            includesQuery(
+              query,
+              r.account,
+              r.raw_account,
+              r.file,
+              r.bank,
+              r.raw_bank || "",
+              r.date,
+              r.currency,
+              accounts.get(r.matched)?.short_name || "",
+              accounts.get(r.matched)?.company || r.company || "",
+            ),
+        );
   const busy = !!desk.busy;
+  const filtered = active !== "all" || !!query.trim();
   return (
     <section className="ledger">
       <div className="ledger-title split">
@@ -296,17 +312,65 @@ export function Ledger({ data, desk, open }: GridProps) {
         </div>
         <div className="import-export">
           {importActions(desk)}
-          <Button
-            type="primary"
-            disabled={!count.ready || busy}
-            loading={desk.busy === "正在导出"}
-            icon={<FileSpreadsheet size={17} />}
-            onClick={() => desk.saveExcel(active !== "all" || !!query.trim())}
-          >
-            导出 Excel
-          </Button>
+          <div className="export-menu">
+            <Button
+              type="primary"
+              disabled={!count.ready || busy}
+              loading={desk.busy === "正在导出"}
+              icon={<FileSpreadsheet size={17} />}
+              title="导出四列对账单"
+              onClick={() => desk.saveExcel(filtered)}
+            >
+              导出 Excel
+            </Button>
+            <Dropdown
+              trigger={["click"]}
+              disabled={busy}
+              menu={{
+                items: [
+                  {
+                    key: "standard",
+                    label: "对账单（四列）",
+                    disabled: !count.ready,
+                  },
+                  {
+                    key: "details",
+                    label: "对账单明细（含单位、币种）",
+                    disabled: !count.ready,
+                  },
+                  {
+                    key: "checklist",
+                    label: "月度收件清单",
+                    disabled: !data.accounts.length,
+                  },
+                  {
+                    key: "ledger",
+                    label: "账户台账",
+                    disabled: !data.accounts.length,
+                  },
+                ],
+                onClick: ({ key }) => {
+                  if (
+                    key === "standard" ||
+                    key === "details" ||
+                    key === "checklist" ||
+                    key === "ledger"
+                  )
+                    void desk.saveExcel(filtered, key);
+                },
+              }}
+            >
+              <Button
+                type="primary"
+                aria-label="更多导出选项"
+                disabled={busy}
+                icon={<ChevronDown size={16} />}
+              />
+            </Dropdown>
+          </div>
         </div>
       </div>
+      <CollectionBar data={data} desk={desk} />
       <div className="grid-panel">
         <div className="filters split">
           <div className="list-tabs" role="group" aria-label="按状态筛选">
@@ -330,126 +394,163 @@ export function Ledger({ data, desk, open }: GridProps) {
             prefix={<Search size={16} />}
             className="query"
             aria-label="搜索对账单"
-            placeholder="搜索开户行、账号或原件"
+            placeholder={
+              active === "missing"
+                ? "搜索单位、开户行或账号"
+                : "搜索单位、开户行、账号或原件"
+            }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <div className="grid-scroll" tabIndex={0} key={active + "-" + query}>
-          <table className="records" aria-label="对账单记录">
-            <colgroup>
-              <col className="bank-col" />
-              <col className="account-col" />
-              <col className="amount-col" />
-              <col className="date-col" />
-              <col />
-              <col className="state-col" />
-              <col className="action-col" />
-            </colgroup>
-            <thead>
-              <tr>
-                {["开户行", "账号", "余额", "日期", "来源", "状态", "操作"].map(
-                  (c) => (
+        {active === "missing" ? (
+          <MissingAccounts data={data} query={query} />
+        ) : (
+          <div className="grid-scroll" tabIndex={0} key={active + "-" + query}>
+            <table className="records" aria-label="对账单记录">
+              <colgroup>
+                <col className="bank-col" />
+                <col className="account-col" />
+                <col className="amount-col" />
+                <col className="date-col" />
+                <col />
+                <col className="state-col" />
+                <col className="action-col" />
+              </colgroup>
+              <thead>
+                <tr>
+                  {[
+                    "开户行",
+                    "账号",
+                    "余额",
+                    "日期",
+                    "来源",
+                    "状态",
+                    "操作",
+                  ].map((c) => (
                     <th key={c} scope="col">
                       {c}
                     </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className={status(r)}>
-                  <td className="bank-cell break">
-                    {r.bank ||
-                      (data.allow_missing_bank ? (
-                        <span className="muted">未填写</span>
-                      ) : (
-                        <span className="missing">待补开户行</span>
-                      ))}
-                  </td>
-                  <td>
-                    <div className="acct-cell wrap-num">
-                      {r.account || <span className="missing">待补账号</span>}
-                    </div>
-                    {r.currency && <small>{r.currency}</small>}
-                  </td>
-                  <td className="amount-cell wrap-num">
-                    {r.balance ? (
-                      <span
-                        className={r.balance.startsWith("-") ? "negative" : ""}
-                      >
-                        {balanceText(r.balance)}
-                      </span>
-                    ) : (
-                      <span className="missing">待核实</span>
-                    )}
-                  </td>
-                  <td className="date-cell">
-                    {r.date || <span className="missing">待核实</span>}
-                    {r.date && r.date.slice(0, 7) !== data.month && (
-                      <small
-                        className={
-                          r.confirmed_month === data.month ? "" : "missing"
-                        }
-                      >
-                        {r.confirmed_month === data.month
-                          ? "已跨期归档"
-                          : "月份不符"}
-                      </small>
-                    )}
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="source-link"
-                      onClick={() => open(r)}
-                      disabled={busy}
-                      title={r.file}
-                    >
-                      <span className="truncate">{r.file}</span>
-                      <small>{labelPage(r)}</small>
-                    </button>
-                  </td>
-                  <td>
-                    <StateLabel row={r} />
-                  </td>
-                  <td>
-                    <RowActions
-                      open={open}
-                      row={r}
-                      disabled={busy}
-                      change={change}
-                      move={move}
-                    />
-                  </td>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {rows.length === 0 && (
-            <div role="status" className="no-rows">
-              <span>
-                {query
-                  ? "没有匹配的对账单"
-                  : active === "pending"
-                    ? "本月没有待复核记录"
-                    : "此筛选条件下没有记录"}
-              </span>
-              <Button
-                type="link"
-                onClick={() => {
-                  setQuery("");
-                  setFilter("all");
-                }}
-              >
-                查看全部
-              </Button>
-            </div>
-          )}
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className={status(r)}>
+                    <td className="bank-cell break">
+                      {r.bank ||
+                        (data.allow_missing_bank ? (
+                          <span className="muted">未填写</span>
+                        ) : (
+                          <span className="missing">待补开户行</span>
+                        ))}
+                      <small
+                        className="truncate"
+                        title={accounts.get(r.matched)?.company || r.company}
+                      >
+                        {accounts.get(r.matched)?.short_name ||
+                          accounts.get(r.matched)?.company ||
+                          r.company}
+                      </small>
+                    </td>
+                    <td>
+                      <div className="acct-cell wrap-num">
+                        {r.account || <span className="missing">待补账号</span>}
+                      </div>
+                      {r.currency && <small>{r.currency}</small>}
+                    </td>
+                    <td className="amount-cell wrap-num">
+                      {r.balance ? (
+                        <span
+                          className={
+                            r.balance.startsWith("-") ? "negative" : ""
+                          }
+                        >
+                          {balanceText(r.balance)}
+                        </span>
+                      ) : (
+                        <span className="missing">待核实</span>
+                      )}
+                    </td>
+                    <td className="date-cell">
+                      {r.date || <span className="missing">待核实</span>}
+                      {r.date && r.date.slice(0, 7) !== data.month && (
+                        <small
+                          className={
+                            r.confirmed_month === data.month ? "" : "missing"
+                          }
+                        >
+                          {r.confirmed_month === data.month
+                            ? "已跨期归档"
+                            : "月份不符"}
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="source-link"
+                        onClick={() => open(r)}
+                        disabled={busy}
+                        title={r.file}
+                      >
+                        <span className="truncate">{r.file}</span>
+                        <small>{labelPage(r)}</small>
+                      </button>
+                    </td>
+                    <td>
+                      <StateLabel row={r} />
+                    </td>
+                    <td>
+                      <RowActions
+                        open={open}
+                        row={r}
+                        disabled={busy}
+                        change={change}
+                        move={move}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!count.all && !query ? (
+              <div className="no-rows">
+                <h2>导入银行对账单</h2>
+                <span>
+                  选择文件、导入文件夹，或将资料放入当月原件目录后扫描。
+                </span>
+              </div>
+            ) : (
+              rows.length === 0 && (
+                <div role="status" className="no-rows">
+                  <span>
+                    {query
+                      ? "没有匹配的对账单"
+                      : active === "pending"
+                        ? "本月没有待复核记录"
+                        : "此筛选条件下没有记录"}
+                  </span>
+                  <Button
+                    type="link"
+                    onClick={() => {
+                      setQuery("");
+                      setFilter("all");
+                    }}
+                  >
+                    查看全部
+                  </Button>
+                </div>
+              )
+            )}
+          </div>
+        )}
         <div className="grid-foot split">
-          <span role="status">显示 {rows.length} 条</span>
+          <span role="status">
+            {active === "missing"
+              ? "本月未收到 " + count.missing + " 户"
+              : "显示 " + rows.length + " 条"}
+          </span>
           <div className="actions">
             <Button
               type="text"
@@ -458,16 +559,16 @@ export function Ledger({ data, desk, open }: GridProps) {
               icon={<FolderOpen size={15} />}
               onClick={() => desk.open("input")}
             >
-              当月原件
+              打开当月原件目录
             </Button>
             <Button
               type="text"
               size="small"
               disabled={busy}
               icon={<FileSpreadsheet size={15} />}
-              onClick={() => desk.open("folder")}
+              onClick={() => desk.open("monthly")}
             >
-              导出目录
+              当月导出目录
             </Button>
             <span className="divider" />
             <Button
@@ -476,6 +577,7 @@ export function Ledger({ data, desk, open }: GridProps) {
               disabled={busy}
               icon={<X size={15} />}
               onClick={() => change("clear")}
+              hidden={active === "missing" || !count.all}
             >
               清空本月记录
             </Button>

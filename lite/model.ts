@@ -1,4 +1,8 @@
 export type Entry = {
+  folder_hint?: string;
+  period: string;
+  account_issue: string;
+  company: string;
   id: string;
   source: string;
   file: string;
@@ -26,6 +30,14 @@ export type Entry = {
 };
 
 export type Account = {
+  folder_hint?: string;
+  used?: boolean;
+  company: string;
+  short_name: string;
+  closed: boolean;
+  source: string;
+  first_month: string;
+  last_month: string;
   id: string;
   account: string;
   bank: string;
@@ -45,6 +57,8 @@ export type Rule = {
 };
 
 export type Snapshot = {
+  receipts: Collection[];
+  pending: Entry[];
   root: string;
   month: string;
   allow_missing_bank: boolean;
@@ -54,6 +68,28 @@ export type Snapshot = {
   rules: Rule[];
 };
 
+export type Collection = {
+  account_id: string;
+  expected: boolean;
+  received: boolean;
+  pending: boolean;
+  reason: string;
+};
+export type ImportLine = {
+  line: number;
+  kind: "new" | "duplicate" | "fill" | "conflict" | "invalid";
+  reason: string;
+  account: Account;
+  current: Account | null;
+};
+export type RegisterPreview = {
+  token: string;
+  file: string;
+  lines: ImportLine[];
+};
+export type ExportKind =
+  "standard" | "details" | "ledger" | "checklist" | "template";
+
 export type EditFields = Pick<
   Entry,
   "account" | "balance" | "date" | "bank" | "currency"
@@ -61,12 +97,14 @@ export type EditFields = Pick<
 export type Change =
   | ({
       action: "review";
+      account_id: string;
       id: string;
       remember: boolean;
       confirm_period: boolean;
     } & EditFields)
   | ({
       action: "append";
+      account_id: string;
       id: string;
       page: number;
       confirm_period: boolean;
@@ -76,6 +114,8 @@ export type Change =
   | { action: "move"; source: string; month: string }
   | { action: "clear" }
   | { action: "settings"; allow_missing_bank: boolean }
+  | { action: "company"; ids: string[]; company: string; short_name: string }
+  | { action: "scope"; ids: string[] }
   | ({ action: "account" } & Account);
 export type Apply = (change: Change) => Promise<Snapshot | undefined>;
 
@@ -97,8 +137,8 @@ export type NewProject =
 export const monthLabel = (month: string) =>
   month ? month.slice(0, 4) + "年" + Number(month.slice(5)) + "月" : "";
 export type PickMode = "files" | "folder" | "scan";
-export type OpenTarget = "root" | "export" | "folder" | "input";
-export type ExportResult = { path: string; count: number };
+export type OpenTarget = "root" | "export" | "folder" | "input" | "monthly";
+export type ExportResult = { path: string; count: number; kind: ExportKind };
 export type Progress = {
   file: string;
   done: number;

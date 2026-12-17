@@ -1,155 +1,96 @@
 import { useEffect, useRef, useState } from "react";
-import { App, Button, Input, Modal, type InputRef } from "antd";
+import { App, Button, Dropdown, Input, Modal, type InputRef } from "antd";
 import {
-  ArrowLeft,
-  BookOpen,
+  ChevronDown,
   ChevronRight,
   Link2,
-  PencilLine,
   Plus,
   Search,
   Trash2,
+  Upload,
 } from "lucide-react";
+import { AccountTable, useAccountFilters, useSelection } from "./account-table";
+import { AccountEditor, blank } from "./account-editor";
+import { PreviewRegister } from "./register-preview";
 import {
   hintText,
   includesQuery,
+  labelPage,
+  monthLabel,
   type Snapshot,
   type Account,
+  type Entry,
+  type RegisterPreview,
   type Rule,
 } from "./model";
 import type { Desk } from "./use-desk";
 
-const blank: Account = {
-  id: "",
-  account: "",
-  bank: "",
-  currency: "",
-  note: "",
+type Props = {
+  data: Snapshot;
+  desk: Desk;
+  close: () => void;
+  review: (r: Entry) => void;
 };
-type Props = { data: Snapshot; desk: Desk; close: () => void };
+const tabs = [
+  ["accounts", "账户清单"],
+  ["pending", "待确认账户"],
+  ["rules", "格式记忆"],
+] as const;
 
-export function Accounts({ data, desk, close }: Props) {
+export function Accounts({ data, desk, close, review }: Props) {
   const { message, modal } = App.useApp();
-  const [rules, setRules] = useState(false);
-  const [query, setQuery] = useState("");
-  const [form, setForm] = useState<Account>();
-  // The previous button can disappear after a delete or account edit.
-  // Keep keyboard focus inside the catalog instead of returning to the page.
-  const search = useRef<InputRef>(null);
-  const focusList = () => search.current?.focus({ preventScroll: true });
-  useEffect(() => {
-    if (!form) focusList();
-  }, [form, data.rev]);
-  const original = data.accounts.find((a) => a.id === form?.id) || blank;
-  const busy = !!desk.busy;
-  const affected = (a: Account) =>
-    data.rules.filter((r) => r.account_id === a.id).length;
-  const accounts = data.accounts.filter((a) =>
-    includesQuery(query, a.account, a.bank, a.currency, a.note),
-  );
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>("accounts");
+  const [query, search] = useState("");
+  const [editor, edit] = useState<Account | "batch">();
+  const [preview, showPreview] = useState<RegisterPreview>();
+  const { filtered, filters, resetFilters } = useAccountFilters(data.accounts);
+  const selection = useSelection();
+  const list = tab === "accounts";
+  const searchRef = useRef<InputRef>(null);
+  const focus = () => searchRef.current?.focus({ preventScroll: true });
+  useEffect(focus, [tab, data.rev]);
   const lookup = new Map(data.accounts.map((a) => [a.id, a]));
-  const memories = data.rules.filter((r) =>
-    includesQuery(
-      query,
-      r.raw_account,
-      r.format_name,
-      r.bank,
-      r.currency,
-      hintText(r.hint),
-      lookup.get(r.account_id)?.account || "",
-      lookup.get(r.account_id)?.bank || "",
-    ),
+  const counts = new Map<string, number>();
+  data.rules.forEach((r) =>
+    counts.set(r.account_id, (counts.get(r.account_id) || 0) + 1),
   );
-  const identityChanged = !!(
-    form &&
-    form.id &&
-    (original.account !== form.account.trim() ||
-      original.currency !== form.currency.trim().toUpperCase())
-  );
-  async function leave(toList = false) {
-    if (busy) return;
-    if (
-      form &&
-      Object.keys(form).some(
-        (k) => form[k as keyof Account] !== original[k as keyof Account],
-      ) &&
-      !(await modal.confirm({
-        title: "放弃未保存的账号修改？",
-        okText: "放弃修改",
-        cancelText: "继续编辑",
-      }))
-    )
-      return;
-    if (toList) setForm(undefined);
-    else close();
-  }
-  async function save() {
-    if (!form || busy || !form.account.trim()) return;
-    if (
-      identityChanged &&
-      affected(original) &&
-      !(await modal.confirm({
-        title: "修改账号信息并清除旧的格式记忆？",
-        content:
-          "该账号关联的 " +
-          affected(original) +
-          " 条格式记忆将被清除。已确认的记录保持原样。",
-        okText: "确认修改",
-        cancelText: "取消",
-      }))
-    )
-      return;
-    const next = await desk.apply({
-      action: "account",
-      ...form,
-      account: form.account.trim(),
-      bank: form.bank.trim(),
-      currency: form.currency.trim().toUpperCase(),
-      note: form.note.trim(),
-    });
-    if (next) {
-      void message.success(form.id ? "已更新账号" : "已新增账号");
-      setQuery("");
-      setRules(false);
-      setForm(undefined);
-    }
-  }
+  const closed = data.accounts.filter((a) => a.closed).length;
+  const busy = !!desk.busy;
   async function remove(a: Account) {
     if (
       !(await modal.confirm({
-        title: "删除账号？",
-        focusTriggerAfterClose: false,
-        afterClose: focusList,
+        title: "删除未使用的账户？",
         content: (
           <>
-            <p className="break">{a.account}</p>
-            {affected(a) > 0 && (
-              <p>一并删除此账号关联的 {affected(a)} 条格式记忆。</p>
-            )}
-            已确认的记录保持原样。
+            <p className="break">
+              {a.bank} · {a.account} · {a.currency}
+            </p>
+            删除账户会同时移除关联记忆。已关联对账单的账户请在「编辑」中标记为已销户。
           </>
         ),
-        okButtonProps: { danger: true },
         okText: "确认删除",
+        okButtonProps: { danger: true },
         cancelText: "取消",
       }))
     )
       return;
-    if (await desk.apply({ action: "delete_account", id: a.id }))
-      void message.success("账号已删除");
+    if (await desk.apply({ action: "delete_account", id: a.id })) {
+      selection.toggle([a], false);
+      void message.success("已删除账户");
+    }
   }
   async function forget(r: Rule) {
     if (
       !(await modal.confirm({
         title: "删除这条格式记忆？",
         focusTriggerAfterClose: false,
-        afterClose: focusList,
+        afterClose: focus,
         content: (
           <>
             <p className="break">
               {r.format_name} · {lookup.get(r.account_id)?.account}
             </p>
-            下次导入时不再使用这条记忆。账号簿和已确认记录保持原样。
+            下次导入时不再使用这条记忆。台账和已确认记录保持原样。
           </>
         ),
         okText: "确认删除",
@@ -161,249 +102,310 @@ export function Accounts({ data, desk, close }: Props) {
     if (await desk.apply({ action: "forget", id: r.id }))
       void message.success("已删除格式记忆");
   }
+  async function load(kind: "excel" | "history") {
+    const next = await desk.previewRegister(kind);
+    if (next) showPreview(next);
+  }
+  function reset(saved?: boolean) {
+    edit(undefined);
+    showPreview(undefined);
+    if (saved) {
+      selection.reset();
+      resetFilters();
+    }
+  }
   return (
     <Modal
       open
-      width={form ? 494 : 778}
+      width={1240}
       centered
-      title={form ? (form.id ? "编辑账号" : "新增账号") : "账号管理"}
+      title="账户台账"
+      className="register"
       footer={null}
-      onCancel={() => leave()}
+      onCancel={close}
       closable={!busy}
       keyboard={!busy}
       maskClosable={false}
     >
-      {form ? (
-        <form
-          className="account-edit"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-        >
-          <label htmlFor="acct">银行账号</label>
-          <Input
-            required
-            autoFocus
-            id="acct"
-            autoComplete="off"
-            value={form.account}
-            onChange={(e) => setForm({ ...form, account: e.target.value })}
-            placeholder="输入完整账号，保留前导零"
-          />
-          <div className="field-pair">
-            <div>
-              <label htmlFor="bank">开户行</label>
-              <Input
-                id="bank"
-                value={form.bank}
-                onChange={(e) => setForm({ ...form, bank: e.target.value })}
-                placeholder="如 ECOBANK"
-              />
-            </div>
-            <div>
-              <label htmlFor="currency">币种</label>
-              <Input
-                id="currency"
-                pattern="[A-Za-z]{3}"
-                maxLength={3}
-                placeholder="选填，如 USD"
-                value={form.currency}
-                onChange={(e) =>
-                  setForm({ ...form, currency: e.target.value.toUpperCase() })
-                }
-              />
-            </div>
-          </div>
-          <label htmlFor="note">备注</label>
-          <Input
-            id="note"
-            value={form.note}
-            onChange={(e) => setForm({ ...form, note: e.target.value })}
-            placeholder="选填，如账户简称或所属公司"
-          />
-          {form.id && (
-            <p
-              className={
-                identityChanged && affected(original)
-                  ? "attention"
-                  : "muted small"
-              }
-            >
-              修改开户行名称保留格式记忆。修改账号或币种会清除关联记忆，已确认记录保持原样。
-            </p>
-          )}
-          <div className="split edit-footer">
-            <Button
-              icon={<ArrowLeft size={15} />}
+      <div className="split catalog-head">
+        <div className="list-tabs" role="group" aria-label="台账内容">
+          {tabs.map(([key, label]) => (
+            <button
+              key={key}
+              className={key}
               disabled={busy}
-              onClick={() => leave(true)}
+              aria-pressed={key === tab}
+              onClick={() => {
+                setTab(key);
+                search("");
+              }}
             >
-              返回
+              {label}
+              <span>{data[key].length}</span>
+            </button>
+          ))}
+        </div>
+        {list && (
+          <div className="actions">
+            <Dropdown
+              disabled={busy}
+              trigger={["click"]}
+              menu={{
+                items: [
+                  { key: "template", label: "获取台账模板" },
+                  {
+                    key: "ledger",
+                    label: "导出完整台账",
+                    disabled: !data.accounts.length,
+                  },
+                  {
+                    key: "history",
+                    label: "从历史对账单建档",
+                    disabled: !data.month,
+                  },
+                ],
+                onClick: ({ key }) => {
+                  if (key === "history") void load("history");
+                  else if (key === "template" || key === "ledger")
+                    void desk.saveExcel(false, key);
+                },
+              }}
+            >
+              <Button disabled={busy}>
+                台账工具
+                <ChevronDown size={15} />
+              </Button>
+            </Dropdown>
+            <Button
+              disabled={busy}
+              icon={<Upload size={16} />}
+              onClick={() => load("excel")}
+            >
+              导入台账
             </Button>
             <Button
-              htmlType="submit"
               type="primary"
-              disabled={!form.account.trim()}
-              loading={busy}
+              disabled={busy}
+              icon={<Plus size={16} />}
+              onClick={() => edit(blank)}
             >
-              保存账号
+              新增账户
             </Button>
           </div>
-        </form>
-      ) : (
+        )}
+      </div>
+      {list ? (
         <>
-          <div className="split catalog-head">
-            <div className="list-tabs" role="group" aria-label="账号信息">
-              <button
-                aria-pressed={!rules}
-                onClick={() => {
-                  setRules(false);
-                  setQuery("");
-                }}
-              >
-                账号簿<span>{data.accounts.length}</span>
-              </button>
-              <button
-                aria-pressed={rules}
-                onClick={() => {
-                  setRules(true);
-                  setQuery("");
-                }}
-              >
-                格式记忆<span>{data.rules.length}</span>
-              </button>
-            </div>
-            {!rules && (
-              <Button
-                type="primary"
-                icon={<Plus size={16} />}
-                onClick={() => setForm(blank)}
-              >
-                新增账号
-              </Button>
-            )}
+          <div className="split catalog-caption">
+            {filters}
+            <Button
+              disabled={busy || !selection.ids.size}
+              onClick={() => edit("batch")}
+            >
+              批量填写单位
+              {selection.ids.size ? " (" + selection.ids.size + ")" : ""}
+            </Button>
           </div>
-          <div className="catalog-caption split">
-            <span className="muted small">
-              {rules
-                ? "复核时可记住开户行、账号和对账单格式。"
-                : "本项目各月共享账号簿和格式记忆。"}
-            </span>
-            <Input
-              className="query"
-              allowClear
-              prefix={<Search size={15} />}
-              placeholder={
-                rules ? "搜索账号、开户行或格式" : "搜索账号、开户行或备注"
-              }
-              value={query}
-              ref={search}
-              aria-label="搜索账号信息"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <div className="catalog-list">
-            {rules
-              ? memories.map((r) => (
-                  <div className="catalog-row" key={r.id}>
-                    <Link2 size={18} className="muted" />
-                    <div className="catalog-item">
-                      <div className="line break">
-                        <strong>{r.format_name || "对账单格式"}</strong>
-                        <span className="muted small">
-                          {[r.bank, r.currency].filter(Boolean).join(" · ")}
-                        </span>
-                      </div>
-                      <div className="memory-map">
-                        <span>{r.raw_account || "原件未列完整账号"}</span>
-                        <ChevronRight size={16} />
-                        <b>
-                          {[
-                            lookup.get(r.account_id)?.bank,
-                            lookup.get(r.account_id)?.account,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || "账号已移除"}
-                        </b>
-                      </div>
-                      {hintText(r.hint) && (
-                        <small className="break">{hintText(r.hint)}</small>
-                      )}
-                    </div>
-                    <Button
-                      type="text"
-                      danger
-                      disabled={busy}
-                      onClick={() => forget(r)}
-                      icon={<Trash2 size={15} />}
+          <AccountTable
+            title="账户清单"
+            accounts={filtered}
+            selection={selection}
+            captions={["来源", "首次发现 / 最近收件", "操作"]}
+            cells={(a) => (
+              <>
+                <td>
+                  {a.source || "原有账号"}
+                  {!!counts.get(a.id) && (
+                    <button
+                      className="rule-link"
+                      onClick={() => {
+                        setTab("rules");
+                        search(a.account);
+                      }}
                     >
-                      删除记忆
-                    </Button>
-                  </div>
-                ))
-              : accounts.map((a) => (
-                  <div className="catalog-row" key={a.id}>
-                    <BookOpen size={17} className="muted" />
-                    <div className="catalog-item">
-                      <div className="line break">
-                        <strong>{a.account}</strong>
-                        <span className="muted small">
-                          {[a.bank, a.currency].filter(Boolean).join(" · ")}
-                        </span>
-                      </div>
-                      {a.note && <small className="break">{a.note}</small>}
-                    </div>
-                    {affected(a) > 0 && (
-                      <Button
-                        type="link"
-                        size="small"
-                        onClick={() => {
-                          setRules(true);
-                          setQuery(a.account);
-                        }}
-                      >
-                        {affected(a)} 条记忆
-                      </Button>
-                    )}
+                      {counts.get(a.id)} 条记忆
+                    </button>
+                  )}
+                </td>
+                <td>
+                  {a.first_month || "—"} / {a.last_month || "—"}
+                </td>
+                <td>
+                  <div className="actions">
                     <Button
-                      type="text"
-                      icon={<PencilLine size={15} />}
+                      type="link"
+                      size="small"
                       disabled={busy}
-                      onClick={() => setForm(a)}
+                      onClick={() => edit(a)}
                     >
                       编辑
                     </Button>
-                    <Button
-                      type="text"
-                      danger
-                      icon={<Trash2 size={15} />}
-                      disabled={busy}
-                      onClick={() => remove(a)}
-                    >
-                      删除
-                    </Button>
+                    {!a.used && (
+                      <Button
+                        size="small"
+                        type="text"
+                        aria-label={"删除账户 " + a.account}
+                        icon={<Trash2 size={15} />}
+                        disabled={busy}
+                        onClick={() => remove(a)}
+                      />
+                    )}
                   </div>
-                ))}
-            {(rules ? !memories.length : !accounts.length) && (
-              <div className="no-rows">
-                {query
-                  ? "没有找到匹配项"
-                  : rules
-                    ? "暂未保存格式记忆"
-                    : "还没有维护账号"}
-                {query && (
-                  <Button type="link" onClick={() => setQuery("")}>
-                    清除搜索
-                  </Button>
-                )}
-                {!query && !rules && (
-                  <small>可在此手工新增，也可在复核时记住账号。</small>
-                )}
-              </div>
+                </td>
+              </>
             )}
+            empty={
+              data.accounts.length
+                ? "没有匹配的账户"
+                : "可新增账户、导入台账，或通过读取银行对账单自动建档。"
+            }
+          />
+          <div className="split register-summary">
+            <span>
+              正常 {data.accounts.length - closed} 户　已销户 {closed}{" "}
+              户　待补单位 {data.accounts.filter((a) => !a.company).length} 户
+            </span>
+            <span>
+              显示 {filtered.length} 户　{" "}
+              {selection.ids.size ? (
+                <Button type="link" size="small" onClick={selection.reset}>
+                  取消全部勾选
+                </Button>
+              ) : (
+                "项目内跨月共享"
+              )}
+            </span>
           </div>
         </>
+      ) : (
+        <>
+          <div className="split catalog-caption">
+            <span className="muted">
+              {tab === "pending"
+                ? "核对账户归属时，将打开原件所在月份。文件夹名仅供参考。"
+                : "复核对账单时可记住格式，供本项目跨月匹配。"}
+            </span>
+            <Input
+              allowClear
+              prefix={<Search size={15} />}
+              className="query"
+              value={query}
+              ref={searchRef}
+              aria-label="搜索账号信息"
+              placeholder="搜索账号、银行或来源"
+              onChange={(e) => search(e.target.value)}
+            />
+          </div>
+          <div className="catalog-list" tabIndex={0}>
+            {tab === "pending"
+              ? data.pending
+                  .filter((r) =>
+                    includesQuery(
+                      query,
+                      r.file,
+                      r.account,
+                      r.raw_account,
+                      r.bank,
+                      r.company,
+                      r.period,
+                      r.currency,
+                    ),
+                  )
+                  .map((r) => (
+                    <div className="catalog-row" key={r.period + "-" + r.id}>
+                      <div className="catalog-item break">
+                        <b>
+                          {[
+                            monthLabel(r.period),
+                            r.bank,
+                            r.account || r.raw_account || "未识别账号",
+                            r.currency,
+                            r.company,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </b>
+                        <small>
+                          {r.file} · {labelPage(r)}
+                          {r.folder_hint && " · 文件夹 " + r.folder_hint}
+                        </small>
+                        <small className="missing">{r.account_issue}</small>
+                      </div>
+                      <Button disabled={busy} onClick={() => review(r)}>
+                        核对原件
+                        <ChevronRight size={16} />
+                      </Button>
+                    </div>
+                  ))
+              : data.rules
+                  .filter((r) =>
+                    includesQuery(
+                      query,
+                      r.raw_account,
+                      r.format_name,
+                      r.bank,
+                      r.currency,
+                      hintText(r.hint),
+                      lookup.get(r.account_id)?.account || "",
+                      lookup.get(r.account_id)?.bank || "",
+                    ),
+                  )
+                  .map((r) => (
+                    <div className="catalog-row" key={r.id}>
+                      <Link2 size={18} className="muted" />
+                      <div className="catalog-item">
+                        <div className="line break">
+                          <strong>{r.format_name || "对账单格式"}</strong>
+                          <span className="muted small">
+                            {[r.bank, r.currency].filter(Boolean).join(" · ")}
+                          </span>
+                        </div>
+                        <div className="memory-map">
+                          <span>{r.raw_account || "原件未列完整账号"}</span>
+                          <ChevronRight size={16} />
+                          <b>
+                            {[
+                              lookup.get(r.account_id)?.bank,
+                              lookup.get(r.account_id)?.account,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "账户已移除"}
+                          </b>
+                        </div>
+                        {hintText(r.hint) && <small>{hintText(r.hint)}</small>}
+                      </div>
+                      <Button
+                        type="text"
+                        danger
+                        disabled={busy}
+                        onClick={() => forget(r)}
+                        icon={<Trash2 size={15} />}
+                      >
+                        删除记忆
+                      </Button>
+                    </div>
+                  ))}
+            <div className="no-rows">
+              {query
+                ? "没有找到匹配项"
+                : tab === "pending"
+                  ? "暂无待确认账户"
+                  : "暂未保存格式记忆"}
+            </div>
+          </div>
+        </>
+      )}
+      {editor && (
+        <AccountEditor
+          data={data}
+          desk={desk}
+          original={editor === "batch" ? blank : editor}
+          batch={editor === "batch" ? selection.ids : undefined}
+          close={reset}
+        />
+      )}
+      {preview && (
+        <PreviewRegister desk={desk} preview={preview} close={reset} />
       )}
     </Modal>
   );
