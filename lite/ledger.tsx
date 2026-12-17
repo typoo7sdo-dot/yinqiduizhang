@@ -1,18 +1,19 @@
 import { useMemo, useState } from "react";
-import { App, Button, Dropdown, Input } from "antd";
+import { App, Button, Dropdown, Input, Modal, Select } from "antd";
 import {
   AlertCircle,
   CheckCheck,
   ChevronRight,
   CircleCheck,
   CircleMinus,
-  FileSearch,
+  CalendarRange,
   FileSpreadsheet,
   Files,
   FolderOpen,
   MoreHorizontal,
   Plus,
   RotateCcw,
+  ScanLine,
   Search,
   Trash2,
   X,
@@ -24,6 +25,7 @@ import {
   status,
   summary,
   labelPage,
+  monthLabel,
   includesQuery,
   balanceText,
 } from "./model";
@@ -58,6 +60,15 @@ export function importActions(desk: Desk, empty = false) {
       >
         导入文件夹
       </Button>
+      <Button
+        icon={<ScanLine size={17} />}
+        disabled={!!desk.busy}
+        size={empty ? "large" : "middle"}
+        title="扫描当月的 01_银行对账单 文件夹及其子目录"
+        onClick={() => desk.pick("scan")}
+      >
+        扫描新增
+      </Button>
     </div>
   );
 }
@@ -67,11 +78,18 @@ export function Empty({ desk }: { desk: Desk }) {
     <section className="empty">
       <StatementArt />
       <h1>导入银行对账单</h1>
-      <p>从 PDF、扫描版 PDF 或 Excel 中提取账号、余额和日期。</p>
+      <p>从 PDF、扫描版 PDF 或 Excel 中提取开户行、账号、余额和日期。</p>
       {importActions(desk, true)}
       <div className="learn-hint">
-        <FileSearch size={18} />
-        <span>首次复核时可记住对账单格式，下次导入自动匹配账号。</span>
+        <button
+          className="line"
+          disabled={!!desk.busy}
+          onClick={() => desk.open("input")}
+        >
+          <FolderOpen size={16} />
+          打开当月原件目录
+        </button>
+        <span>放入对账单后，点击「扫描新增」即可读取。</span>
       </div>
     </section>
   );
@@ -112,7 +130,7 @@ export function useRecordAction(desk: Desk, data: Snapshot) {
       const remove = action === "remove";
       const ok = await modal.confirm({
         title: clear
-          ? "清空本批提取记录？"
+          ? "清空" + monthLabel(data.month) + "的提取记录？"
           : remove
             ? "移除这份文件的全部记录？"
             : "排除这一条记录？",
@@ -126,7 +144,7 @@ export function useRecordAction(desk: Desk, data: Snapshot) {
             )}
             <p>
               {clear
-                ? "将清空本批 " +
+                ? "将清空本月 " +
                   data.rows.length +
                   " 条记录，保留原件、账号簿、格式记忆和已导出的文件。"
                 : remove
@@ -153,7 +171,7 @@ export function useRecordAction(desk: Desk, data: Snapshot) {
     if (next)
       void message.success(
         {
-          clear: "本批记录已清空",
+          clear: "本月记录已清空",
           remove: "已移除该份文件的记录",
           exclude: "已排除，可在「已排除」中恢复",
           restore: "已恢复记录",
@@ -168,11 +186,13 @@ function RowActions({
   disabled,
   open,
   change,
+  move,
 }: {
   row: Entry;
   disabled: boolean;
   open: OpenRecord;
   change: ReturnType<typeof useRecordAction>;
+  move: (r: Entry) => void;
 }) {
   const excluded = status(row) === "excluded";
   return (
@@ -214,6 +234,11 @@ function RowActions({
                 },
             { type: "divider" },
             {
+              key: "move",
+              label: "转到其他月份",
+              icon: <CalendarRange size={15} />,
+            },
+            {
               key: "remove",
               label: "移除整份文件",
               danger: true,
@@ -222,6 +247,7 @@ function RowActions({
           ],
           onClick: ({ key }) => {
             if (key === "append") open(row, true);
+            else if (key === "move") move(row);
             else if (key === "remove" || key === "exclude" || key === "restore")
               void change(key, row);
           },
@@ -240,6 +266,7 @@ function RowActions({
 
 export function Ledger({ data, desk, open }: GridProps) {
   const [query, setQuery] = useState("");
+  const [moving, move] = useState<Entry>();
   const [filter, setFilter] = useState<Filter>("all");
   const count = useMemo(() => summary(data.rows), [data]);
   const files = new Set(data.rows.map((r) => r.source)).size;
@@ -254,6 +281,7 @@ export function Ledger({ data, desk, open }: GridProps) {
         r.raw_account,
         r.file,
         r.bank,
+        r.raw_bank || "",
         r.date,
         r.currency,
       ),
@@ -302,7 +330,7 @@ export function Ledger({ data, desk, open }: GridProps) {
             prefix={<Search size={16} />}
             className="query"
             aria-label="搜索对账单"
-            placeholder="搜索账号、原件或银行"
+            placeholder="搜索开户行、账号或原件"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -310,6 +338,7 @@ export function Ledger({ data, desk, open }: GridProps) {
         <div className="grid-scroll" tabIndex={0} key={active + "-" + query}>
           <table className="records" aria-label="对账单记录">
             <colgroup>
+              <col className="bank-col" />
               <col className="account-col" />
               <col className="amount-col" />
               <col className="date-col" />
@@ -319,25 +348,31 @@ export function Ledger({ data, desk, open }: GridProps) {
             </colgroup>
             <thead>
               <tr>
-                {["账号", "余额", "日期", "来源", "状态", "操作"].map((c) => (
-                  <th key={c} scope="col">
-                    {c}
-                  </th>
-                ))}
+                {["开户行", "账号", "余额", "日期", "来源", "状态", "操作"].map(
+                  (c) => (
+                    <th key={c} scope="col">
+                      {c}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className={status(r)}>
+                  <td className="bank-cell break">
+                    {r.bank ||
+                      (data.allow_missing_bank ? (
+                        <span className="muted">未填写</span>
+                      ) : (
+                        <span className="missing">待补开户行</span>
+                      ))}
+                  </td>
                   <td>
                     <div className="acct-cell wrap-num">
                       {r.account || <span className="missing">待补账号</span>}
                     </div>
-                    {(r.bank || r.currency) && (
-                      <small className="truncate">
-                        {[r.bank, r.currency].filter(Boolean).join(" · ")}
-                      </small>
-                    )}
+                    {r.currency && <small>{r.currency}</small>}
                   </td>
                   <td className="amount-cell wrap-num">
                     {r.balance ? (
@@ -352,6 +387,17 @@ export function Ledger({ data, desk, open }: GridProps) {
                   </td>
                   <td className="date-cell">
                     {r.date || <span className="missing">待核实</span>}
+                    {r.date && r.date.slice(0, 7) !== data.month && (
+                      <small
+                        className={
+                          r.confirmed_month === data.month ? "" : "missing"
+                        }
+                      >
+                        {r.confirmed_month === data.month
+                          ? "已跨期归档"
+                          : "月份不符"}
+                      </small>
+                    )}
                   </td>
                   <td>
                     <button
@@ -374,6 +420,7 @@ export function Ledger({ data, desk, open }: GridProps) {
                       row={r}
                       disabled={busy}
                       change={change}
+                      move={move}
                     />
                   </td>
                 </tr>
@@ -386,7 +433,7 @@ export function Ledger({ data, desk, open }: GridProps) {
                 {query
                   ? "没有匹配的对账单"
                   : active === "pending"
-                    ? "本批没有待复核记录"
+                    ? "本月没有待复核记录"
                     : "此筛选条件下没有记录"}
               </span>
               <Button
@@ -402,21 +449,113 @@ export function Ledger({ data, desk, open }: GridProps) {
           )}
         </div>
         <div className="grid-foot split">
-          <span role="status">
-            显示 {rows.length} 条 <span className="divider" /> Excel
-            仅导出账号、余额和日期
-          </span>
-          <Button
-            type="text"
-            size="small"
-            disabled={busy}
-            icon={<X size={15} />}
-            onClick={() => change("clear")}
-          >
-            清空本批
-          </Button>
+          <span role="status">显示 {rows.length} 条</span>
+          <div className="actions">
+            <Button
+              type="text"
+              size="small"
+              disabled={busy}
+              icon={<FolderOpen size={15} />}
+              onClick={() => desk.open("input")}
+            >
+              当月原件
+            </Button>
+            <Button
+              type="text"
+              size="small"
+              disabled={busy}
+              icon={<FileSpreadsheet size={15} />}
+              onClick={() => desk.open("folder")}
+            >
+              导出目录
+            </Button>
+            <span className="divider" />
+            <Button
+              type="text"
+              size="small"
+              disabled={busy}
+              icon={<X size={15} />}
+              onClick={() => change("clear")}
+            >
+              清空本月记录
+            </Button>
+          </div>
         </div>
       </div>
+      {moving && (
+        <MoveFile
+          row={moving}
+          data={data}
+          desk={desk}
+          close={() => move(undefined)}
+        />
+      )}
     </section>
+  );
+}
+
+function MoveFile({
+  row,
+  data,
+  desk,
+  close,
+}: Omit<GridProps, "open"> & { row: Entry; close: () => void }) {
+  const { message } = App.useApp();
+  const choices = desk
+    .project!.months.filter((m) => m !== data.month)
+    .sort()
+    .reverse();
+  const [month, setMonth] = useState(
+    choices.find((m) => row.date.slice(0, 7) === m),
+  );
+  const count = data.rows.filter((r) => r.source === row.source).length;
+  const busy = !!desk.busy;
+  return (
+    <Modal
+      open
+      centered
+      title="将整份对账单转到其他月份"
+      onCancel={close}
+      maskClosable={false}
+      closable={!busy}
+      keyboard={!busy}
+      cancelButtonProps={{ disabled: busy }}
+      okText="确认转移"
+      okButtonProps={{ disabled: !month }}
+      confirmLoading={busy}
+      onOk={async () => {
+        if (
+          month &&
+          (await desk.apply({ action: "move", source: row.source, month }))
+        ) {
+          close();
+          void message.success("已转到" + monthLabel(month));
+        }
+      }}
+    >
+      <p className="break">
+        {row.file} · 共 {count} 条记录
+      </p>
+      {choices.length ? (
+        <>
+          <Select
+            aria-label="目标月份"
+            className="move-month"
+            options={choices.map((m) => ({ label: monthLabel(m), value: m }))}
+            placeholder="选择目标月份"
+            disabled={busy}
+            value={month}
+            onChange={setMonth}
+          />
+          <p className="small">
+            整份文件的记录会一起转移。原月份保留原件副本，扫描新增时自动跳过这份文件。
+          </p>
+        </>
+      ) : (
+        <p className="attention">
+          请先在顶部月份菜单中新建目标月份，再返回当前月份转移原件。
+        </p>
+      )}
+    </Modal>
   );
 }

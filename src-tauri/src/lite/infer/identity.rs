@@ -1,6 +1,7 @@
 //! A template describes field labels, never balances, dates or page positions.
 //! Its owner is resolved separately, because banks reuse layouts across accounts.
 use super::*;
+use crate::lite::bank_id;
 use crate::{matching::bank_key, norm};
 
 pub(super) const NO_ACCOUNT: &str = "未读到完整账号，请选择或补录";
@@ -43,6 +44,7 @@ fn fits_mask(key: &str, account: &str) -> bool {
 }
 
 pub(super) fn describe(row: &mut Row, lines: &[&str], aliases: &[String], excel: bool) {
+    row.raw_bank.clone_from(&row.bank);
     let mut anchors = vec![];
     let mut kind = "对账单";
     let mut hints = BTreeSet::new();
@@ -105,17 +107,19 @@ pub(super) fn describe(row: &mut Row, lines: &[&str], aliases: &[String], excel:
     );
 }
 
+fn same_currency(r: &Row, a: &Account) -> bool {
+    r.currency.is_empty() || a.currency.is_empty() || norm(&r.currency) == norm(&a.currency)
+}
+
 fn compatible(r: &Row, a: &Account) -> bool {
-    (r.bank.is_empty() || a.bank.is_empty() || bank_key(&r.bank) == bank_key(&a.bank))
-        && (r.currency.is_empty()
-            || a.currency.is_empty()
-            || norm(&r.currency) == norm(&a.currency))
+    (r.bank.is_empty() || a.origin().is_empty() || a.matches_bank(&r.bank)) && same_currency(r, a)
 }
 
 pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
     row.matched.clear();
     row.suggested.clear();
     row.account.clone_from(&row.raw_account);
+    row.bank.clone_from(&row.raw_bank);
     row.issues
         .retain(|s| !matches!(s.as_str(), MANY | SCOPE | NO_ACCOUNT));
     let raw = norm(&row.raw_account);
@@ -139,7 +143,7 @@ pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
     for rule in rules.iter().filter(|x| {
         !row.format.is_empty()
             && x.format == row.format
-            && bank_key(&x.bank) == bank_key(&row.bank)
+            && (row.bank.is_empty() || bank_id(&x.bank) == bank_id(&row.bank))
             && norm(&x.currency) == norm(&row.currency)
             && x.hint == row.hint
             && norm(&x.raw_account) == raw
@@ -147,7 +151,9 @@ pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
         let Some(account) = accounts.iter().find(|a| a.id == rule.account_id) else {
             continue;
         };
-        if !compatible(row, account) {
+        // This source name, number and layout were explicitly mapped to an
+        // account. Its display label can differ, including on 0.1.0 rules.
+        if !same_currency(row, account) {
             incompatible = true;
         } else if !raw.is_empty()
             || (masked
@@ -169,6 +175,9 @@ pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
         let account = accounts.iter().find(|a| &a.id == id).unwrap();
         row.matched.clone_from(id);
         row.account.clone_from(&account.account);
+        if !account.bank.is_empty() {
+            row.bank.clone_from(&account.bank);
+        }
         if learned.contains(id) {
             row.issues.retain(|msg| msg != ALIASES)
         }
@@ -184,6 +193,11 @@ pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
     }
     if row.account.is_empty() {
         add(&mut row.issues, NO_ACCOUNT)
+    }
+    // The prefix in a Guinea RIB is a code, not a bank name. Keep it in
+    // raw_bank and format memory, but require an actual name for export.
+    if rx!(r"^GN\d{3}$").is_match(&row.bank) {
+        row.bank.clear();
     }
     row.status = if row.issues.is_empty()
         && row.conflict.is_empty()

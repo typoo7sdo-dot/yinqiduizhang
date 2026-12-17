@@ -109,7 +109,10 @@ pub(super) fn extract(doc: &Doc, pages: &Pages) -> Res<Vec<Row>> {
     for r in &mut out {
         let range = r.page..=r.end_page;
         if pages.scanned.iter().any(|p| range.contains(p)) {
-            add(&mut r.issues, "扫描件，请对照原件核实账号、余额和日期")
+            add(
+                &mut r.issues,
+                "扫描件，请对照原件核实开户行、账号、余额和日期",
+            )
         }
         for (p, msg) in &pages.warnings {
             if range.contains(p) {
@@ -188,6 +191,26 @@ fn read(texts: &[String], offset: usize, excel: bool) -> Vec<Row> {
     out
 }
 
+// The shared parser chooses a layout by field labels as well as names. A
+// generic heading alone is useful for parsing, not proof of an issuer.
+fn layout_without_name(bank: &str, lines: &[&str]) -> bool {
+    let keys: &[&str] = match bank {
+        "ECOBANK" => &["ECOBANK"],
+        "STANBIC" => &["STANBIC"],
+        "BCI" => &["BCI"],
+        "ZENITH" => &["ZENITH"],
+        "GT BANK" => &["GTBANK", "GUARANTYTRUST"],
+        "SOCIETE GENERALE" => &["SOCIETEGENERALE", "SGCONNECT"],
+        "ACCESS" => &["ACCESSBANK"],
+        "VISTA" => &["VISTA", "VISTGUI"],
+        _ => return false,
+    };
+    !lines.iter().any(|line| {
+        let text = crate::norm(line).replace('É', "E");
+        keys.iter().any(|key| text.contains(key))
+    })
+}
+
 fn convert(r: Record, lines: &[&str], period: reading::Period, excel: bool) -> Row {
     let mut row = Row {
         page: r.page,
@@ -203,12 +226,18 @@ fn convert(r: Record, lines: &[&str], period: reading::Period, excel: bool) -> R
         issues: r.issues,
         ..Row::default()
     };
-    if row.bank.is_empty() {
-        for line in lines.iter().take(20) {
-            if let Some(c) = rx!(r"^(?:开户银行|银行名称|开户行|BANK NAME|FINANCIAL INSTITUTION) *: *([\p{L} .&'-]{2,50})$").captures(line) {
-                row.bank = c[1].trim().into();
-                break;
+    let mut layout_only = layout_without_name(&row.bank, lines);
+    for line in lines.iter().take(20) {
+        if let Some(c) = rx!(r"^(?:开户银行|银行名称|开户行(?:名称)?|BANK NAME|FINANCIAL INSTITUTION|BANQUE)(?: *: *| +)([\p{L}0-9 .,&'()（）-]{2,100})$").captures(line) {
+            let label = c[1].trim();
+            if layout_only || row.bank.is_empty() || rx!(r"^GN\d{3}$").is_match(&row.bank) {
+                row.bank = label.into();
+                layout_only = false;
+            } else if super::bank_id(label) != super::bank_id(&row.bank)
+                && !crate::norm(label).starts_with(&crate::norm(&row.bank)) {
+                add(&mut row.issues, "开户行名称与银行标识不一致，请对照原件确认");
             }
+            add(&mut row.evidence, format!("开户行原文 · {line}"));
         }
     }
     if row.currency.is_empty()
@@ -226,8 +255,8 @@ fn convert(r: Record, lines: &[&str], period: reading::Period, excel: bool) -> R
             row.currency = known.first().unwrap().to_string();
         }
     }
-    // Currency and bank name are optional context in Lite. Remove only these
-    // specific full-edition requirements; evidence conflicts are retained.
+    // Project settings govern bank completeness after account matching.
+    // Keep evidence conflicts, but omit full-edition policy requirements.
     row.issues.retain(|msg| {
         !matches!(
             msg.as_str(),
@@ -263,5 +292,12 @@ fn convert(r: Record, lines: &[&str], period: reading::Period, excel: bool) -> R
         reading::complete(&mut row, lines, period);
     }
     identity::describe(&mut row, lines, &r.aliases, excel);
+    if layout_only {
+        // Keep the original format fingerprint so confirmed 0.1.0 rules
+        // still work. Expose no guessed bank in the account or export fields.
+        row.format_name = row.format_name.replacen(&row.bank, "未标银行", 1);
+        row.raw_bank.clear();
+        row.bank.clear();
+    }
     row
 }

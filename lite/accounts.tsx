@@ -57,13 +57,13 @@ export function Accounts({ data, desk, close }: Props) {
       r.currency,
       hintText(r.hint),
       lookup.get(r.account_id)?.account || "",
+      lookup.get(r.account_id)?.bank || "",
     ),
   );
   const identityChanged = !!(
     form &&
     form.id &&
     (original.account !== form.account.trim() ||
-      original.bank !== form.bank.trim() ||
       original.currency !== form.currency.trim().toUpperCase())
   );
   async function leave(toList = false) {
@@ -193,12 +193,12 @@ export function Accounts({ data, desk, close }: Props) {
           />
           <div className="field-pair">
             <div>
-              <label htmlFor="bank">银行</label>
+              <label htmlFor="bank">开户行</label>
               <Input
                 id="bank"
                 value={form.bank}
                 onChange={(e) => setForm({ ...form, bank: e.target.value })}
-                placeholder="选填"
+                placeholder="如 ECOBANK"
               />
             </div>
             <div>
@@ -230,7 +230,7 @@ export function Accounts({ data, desk, close }: Props) {
                   : "muted small"
               }
             >
-              修改账号、银行或币种会清除该账号的旧格式记忆，已确认记录不变。
+              修改开户行名称保留格式记忆。修改账号或币种会清除关联记忆，已确认记录保持原样。
             </p>
           )}
           <div className="split edit-footer">
@@ -287,14 +287,16 @@ export function Accounts({ data, desk, close }: Props) {
           <div className="catalog-caption split">
             <span className="muted small">
               {rules
-                ? "可在复核时记住对账单格式与账号的对应关系。"
-                : "账号簿用于自动匹配和复核时选填。"}
+                ? "复核时可记住开户行、账号和对账单格式。"
+                : "本项目各月共享账号簿和格式记忆。"}
             </span>
             <Input
               className="query"
               allowClear
               prefix={<Search size={15} />}
-              placeholder={rules ? "搜索账号或格式" : "搜索账号、银行或备注"}
+              placeholder={
+                rules ? "搜索账号、开户行或格式" : "搜索账号、开户行或备注"
+              }
               value={query}
               ref={search}
               aria-label="搜索账号信息"
@@ -317,7 +319,12 @@ export function Accounts({ data, desk, close }: Props) {
                         <span>{r.raw_account || "原件未列完整账号"}</span>
                         <ChevronRight size={16} />
                         <b>
-                          {lookup.get(r.account_id)?.account || "账号已移除"}
+                          {[
+                            lookup.get(r.account_id)?.bank,
+                            lookup.get(r.account_id)?.account,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "账号已移除"}
                         </b>
                       </div>
                       {hintText(r.hint) && (

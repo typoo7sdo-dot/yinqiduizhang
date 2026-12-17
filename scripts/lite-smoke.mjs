@@ -57,13 +57,56 @@ function syntheticDesk() {
       hint: "",
     },
   ];
-  const state = { root: "示例资料", rev: 1, rows: [], accounts, rules };
+  const state = {
+    root: "E:\\对账项目\\西非大区",
+    rev: 1,
+    rows: [],
+    accounts,
+    rules,
+    allow_missing_bank: false,
+    month: "",
+  };
+  const examplePath = "E:\\对账项目\\管理中心";
+  const home = {
+    recent: [examplePath, "E:\\对账项目\\海外结算", "E:\\对账项目\\采购中心"],
+    active: null,
+    legacy: true,
+  };
+  const legacy = {
+    token: "migration",
+    files: [
+      {
+        source: "legacy-1",
+        file: "企业对账单（示例）.pdf",
+        rows: 3,
+        month: "2026-11",
+      },
+      { source: "legacy-2", file: "银行流水（示例）.xlsx", rows: 1, month: "" },
+    ],
+    accounts: 3,
+    rules: 1,
+    exports: 1,
+    extra: 2,
+  };
+  let session = 0;
+  function open(name) {
+    home.active = {
+      name,
+      root: state.root,
+      session: String(++session),
+      months: [],
+      last: "",
+    };
+    return home.active;
+  }
   const calls = [];
   const row = (source, file, bank, account, balance, extra = {}) => ({
     id: source,
     source,
     file,
     bank,
+    raw_bank: bank,
+    confirmed_month: "",
     account,
     balance,
     page: 1,
@@ -145,17 +188,27 @@ function syntheticDesk() {
     ],
   ];
   function change(p) {
-    if (p.action === "review") {
+    if (p.action === "settings") {
+      state.allow_missing_bank = p.allow_missing_bank;
+    } else if (p.action === "move") {
+      assert.equal(p.month, "2026-10");
+      assert.equal(p.source, "one");
+      state.rows = state.rows.filter((r) => r.source !== p.source);
+    } else if (p.action === "review") {
       const target = state.rows.find((r) => r.id === p.id);
       assert(target);
       assert.equal(p.remember, true);
       assert.equal(p.account, localNumber);
       assert.equal(p.balance, "9043.50");
-      assert.equal(p.date, day);
+      assert.equal(p.bank, "示例银行西区");
+      assert.equal(p.date, "2026-10-31");
+      assert.equal(p.confirm_period, true);
       Object.assign(target, {
         account: p.account,
         balance: p.balance,
         date: p.date,
+        bank: p.bank,
+        confirmed_month: state.month,
         status: "confirmed",
         matched: "D",
         issues: [],
@@ -178,10 +231,18 @@ function syntheticDesk() {
         hint: "",
       });
     } else if (p.action === "account") {
-      assert(!p.id);
-      assert.equal(p.currency, "EUR");
-      assert.equal(p.account, "000123456008");
-      accounts.push({ ...p, id: "E" });
+      if (p.id) {
+        assert.equal(p.id, "A");
+        assert.equal(p.bank, "Ecobank Ghana Limited");
+        Object.assign(
+          accounts.find((a) => a.id === "A"),
+          p,
+        );
+      } else {
+        assert.equal(p.currency, "EUR");
+        assert.equal(p.account, "000123456008");
+        accounts.push({ ...p, id: "E" });
+      }
     } else if (p.action === "forget") {
       assert.equal(p.id, "rule-D");
       rules.splice(
@@ -200,8 +261,39 @@ function syntheticDesk() {
   }
   function invoke(cmd, args = {}) {
     calls.push({ cmd, ...args });
+    if (cmd === "lite_home") return home;
+    if (cmd === "lite_legacy") return legacy;
+    if (cmd === "lite_migrate") {
+      assert.equal(args.token, "migration");
+      assert.deepEqual(args.months, {
+        "legacy-1": "2026-11",
+        "legacy-2": "2026-10",
+      });
+      return open(args.name);
+    }
+    if (cmd === "lite_project") {
+      assert.equal(args.session, null);
+      if (args.mode === "open") return null; // cancelled
+      if (args.mode === "recent") assert.equal(args.path, examplePath);
+      if (args.mode === "create") assert.equal(args.name, "西非大区");
+      return open(args.name || "管理中心");
+    }
+    assert.equal(args.session, home.active.session, cmd);
+    if (cmd === "lite_close") {
+      home.active = null;
+      return;
+    }
+    if (cmd === "lite_month") {
+      if (!home.active.months.includes(args.month))
+        home.active.months.push(args.month);
+      state.month = home.active.last = args.month;
+      return home.active;
+    }
+    if (cmd === "lite_backup") return "示例资料/项目备份/对账单.db";
+    assert.equal(args.month, home.active.last, cmd);
     if (cmd === "lite_snapshot") return state;
     if (cmd === "lite_pick") {
+      if (args.mode === "scan") return [];
       if (args.mode === "files")
         return [{ token: "duplicate", file: files[0][0].file }];
       assert.equal(args.mode, "folder");
@@ -222,7 +314,7 @@ function syntheticDesk() {
       return { text: preview, image: "" };
     }
     if (cmd === "lite_open") {
-      assert(["folder", "export", "root"].includes(args.kind));
+      assert(["folder", "export", "root", "input"].includes(args.kind));
       return null;
     }
     assert.equal(args.rev, state.rev, "stale task revision in " + cmd);
@@ -313,16 +405,73 @@ try {
   };
   const callsFor = (cmd) => calls.filter((c) => c.cmd === cmd);
   await page.goto(origin);
+  const menu = (label) => page.getByRole("menuitem", { name: label }).click();
+  const closeProject = async () => {
+    await click(/^项目菜单/);
+    await menu("关闭并切换项目");
+    await button("打开项目").waitFor();
+  };
+  await button("新建项目").waitFor();
+  await capture("home");
+  await click("打开项目"); // cancel the native dialog
+  await click(/^管理中心/);
+  await closeProject();
+  await click("迁移旧版资料");
+  const copy = button("选择位置并复制", dialog);
+  await copy.waitFor();
+  assert(await copy.isDisabled());
+  await field("银行流水（示例）.xlsx 归档月份", dialog).fill("2026-10");
+  await capture("migrate");
+  await click("选择位置并复制", dialog);
+  await noDialog();
+  await closeProject();
+  await click("新建项目");
+  await field("项目名称", dialog).fill("西非大区");
+  await click("选择位置并创建", dialog);
+  await noDialog();
+  await page.getByRole("heading", { name: "创建第一个月份" }).waitFor();
+  assert.equal(callsFor("lite_month").length, 0);
+  await click("新建月份");
+  await field("对账单所属月份", dialog).fill("2026-10");
+  await click("创建月份", dialog);
+  await noDialog();
+  await click("2026年10月");
+  await menu("新建月份");
+  await field("对账单所属月份", dialog).fill("2026-11");
+  await click("创建月份", dialog);
+  await noDialog();
+  await click("2026年11月");
+  await menu("2026年10月");
+  await click("2026年10月");
+  await menu("2026年11月");
+  await button("2026年11月").waitFor();
+  await click(/^项目菜单/);
+  await menu("备份项目数据库");
+  await dialog.getByText("示例资料/项目备份/对账单.db").waitFor();
+  await click("完成", dialog);
+  await noDialog();
+  for (const allow of [true, false]) {
+    await click("项目设置");
+    const toggle = dialog.getByRole("switch");
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), String(!allow));
+    await toggle.click();
+    await click("保存设置", dialog);
+    await noDialog();
+    assert.equal(state.allow_missing_bank, allow);
+  }
   const empty = page.getByRole("heading", { name: "导入银行对账单" });
   await empty.waitFor();
   await capture("empty");
+  await click("打开当月原件目录");
+  await click("扫描新增");
   await click("导入文件夹");
   await expectRows(7);
   await noDialog();
   assert.equal(callsFor("lite_read").length, 6);
   assert.deepEqual(
-    (await table.locator("thead th").allTextContents()).slice(0, 3),
-    ["账号", "余额", "日期"],
+    (await table.locator("thead th").allTextContents()).slice(0, 4),
+    ["开户行", "账号", "余额", "日期"],
   );
   assert.equal(
     await records.filter({ hasText: "Ecobank · 账户汇总.pdf" }).count(),
@@ -331,6 +480,17 @@ try {
   await table.getByText("275,130.20", { exact: true }).waitFor();
   await table.getByText("-350.00", { exact: true }).waitFor();
   await capture("table");
+  await page.setViewportSize({ width: 1060, height: 650 });
+  await capture("compact");
+  for (const selector of [".top", ".grid-scroll", ".records"]) {
+    assert(
+      await page
+        .locator(selector)
+        .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+      selector,
+    );
+  }
+  await page.setViewportSize({ width: 1366, height: 820 });
 
   await click("选择文件");
   await dialog.getByText("已跳过重复原件").waitFor();
@@ -360,7 +520,7 @@ try {
   await noDialog();
   assert.deepEqual(
     callsFor("lite_open").map((c) => c.kind),
-    ["export", "folder"],
+    ["input", "export", "folder"],
   );
 
   await click("复核", records.first());
@@ -370,12 +530,17 @@ try {
   await click("放大原件", dialog);
   await click("125%", dialog);
   await capture("review");
+  await field("开户行", dialog).fill("示例银行西区");
   await field("账号", dialog).fill(localNumber);
   await click(/^9,043\.50$/, dialog);
   assert.equal(await field("余额", dialog).inputValue(), "9043.50");
   await field("余额", dialog).fill("9,043.50");
-  await field("日期", dialog).fill(day);
-  const remember = dialog.getByRole("checkbox", { name: /记住此格式/ });
+  await field("日期", dialog).fill("2026-10-31");
+  const period = dialog.getByRole("checkbox", { name: /确认按原日期跨期/ });
+  await period.waitFor();
+  assert(await button("保存确认", dialog).isDisabled());
+  await period.check();
+  const remember = dialog.getByRole("checkbox", { name: /记住此开户行/ });
   if (!(await remember.isChecked())) await remember.check();
   await click("保存确认", dialog);
   await noDialog();
@@ -384,11 +549,15 @@ try {
   await expectRows(7);
   await table.getByText(localNumber, { exact: true }).waitFor();
   await table.getByText("9,043.50", { exact: true }).waitFor();
+  await table.getByText("已跨期归档").waitFor();
+  await query.fill("示例银行西区");
+  await expectRows(1);
+  await query.fill("");
+  await expectRows(7);
   assert(callsFor("lite_preview").length > 0);
 
   // Excluding one record must leave its source accessible to restore.
   const zero = records.filter({ hasText: "001234560004" });
-  const menu = (label) => page.getByRole("menuitem", { name: label }).click();
   await click("更多操作", zero);
   await menu("排除此条");
   await click("确认排除", dialog);
@@ -411,11 +580,15 @@ try {
   await click("账号管理");
   await click("新增账号", dialog);
   await field("银行账号", dialog).fill("000123456008");
-  await field("银行", dialog).fill("示例银行");
+  await field("开户行", dialog).fill("示例银行");
   await field("币种", dialog).fill("eur");
   await field("备注", dialog).fill("示例公司 · 欧元户");
   await click("保存账号", dialog);
   await dialog.getByText("000123456008", { exact: true }).waitFor();
+  await button("编辑", dialog).first().click();
+  await field("开户行", dialog).fill("Ecobank Ghana Limited");
+  await click("保存账号", dialog);
+  await dialog.getByText(/Ecobank Ghana Limited/).waitFor();
   await capture("accounts");
   await click(/^格式记忆/, dialog);
   await dialog.getByText("001-234-560-007", { exact: true }).waitFor();
@@ -429,7 +602,18 @@ try {
   await page.keyboard.press("Escape");
   await noDialog();
 
-  await click("清空本批");
+  await click("更多操作", records.first());
+  await menu("转到其他月份");
+  await dialog.getByText(/共 2 条记录/).waitFor();
+  await dialog.locator(".move-month").click();
+  await page
+    .locator(".ant-select-item-option-content")
+    .filter({ hasText: "2026年10月" })
+    .click();
+  await click("确认转移", dialog);
+  await noDialog();
+  await expectRows(5);
+  await click("清空本月记录");
   await click("确认清空", dialog);
   await noDialog();
   await empty.waitFor();

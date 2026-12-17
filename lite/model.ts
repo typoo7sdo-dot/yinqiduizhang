@@ -6,6 +6,8 @@ export type Entry = {
   end_page: number;
   pages: number;
   bank: string;
+  raw_bank: string;
+  confirmed_month: string;
   currency: string;
   raw_account: string;
   account: string;
@@ -44,6 +46,8 @@ export type Rule = {
 
 export type Snapshot = {
   root: string;
+  month: string;
+  allow_missing_bank: boolean;
   rev: number;
   rows: Entry[];
   accounts: Account[];
@@ -55,16 +59,54 @@ export type EditFields = Pick<
   "account" | "balance" | "date" | "bank" | "currency"
 >;
 export type Change =
-  | ({ action: "review"; id: string; remember: boolean } & EditFields)
-  | ({ action: "append"; id: string; page: number } & EditFields)
+  | ({
+      action: "review";
+      id: string;
+      remember: boolean;
+      confirm_period: boolean;
+    } & EditFields)
+  | ({
+      action: "append";
+      id: string;
+      page: number;
+      confirm_period: boolean;
+    } & EditFields)
   | { action: "exclude" | "restore" | "delete_account" | "forget"; id: string }
   | { action: "remove"; source: string }
+  | { action: "move"; source: string; month: string }
   | { action: "clear" }
+  | { action: "settings"; allow_missing_bank: boolean }
   | ({ action: "account" } & Account);
 export type Apply = (change: Change) => Promise<Snapshot | undefined>;
 
-export type PickMode = "files" | "folder";
-export type OpenTarget = "root" | "export" | "folder";
+export type Project = {
+  name: string;
+  root: string;
+  session: string;
+  months: string[];
+  last: string;
+};
+export type Home = {
+  recent: string[];
+  legacy: boolean;
+  active: Project | null;
+};
+export type NewProject =
+  | { mode: "create"; name: string }
+  | { mode: "recent"; path: string }
+  | { mode: "open" };
+export type Legacy = {
+  token: string;
+  files: { source: string; file: string; month: string; rows: number }[];
+  accounts: number;
+  rules: number;
+  exports: number;
+  extra: number;
+};
+export const monthLabel = (month: string) =>
+  month ? month.slice(0, 4) + "年" + Number(month.slice(5)) + "月" : "";
+export type PickMode = "files" | "folder" | "scan";
+export type OpenTarget = "root" | "export" | "folder" | "input";
 export type ExportResult = { path: string; count: number };
 export type Progress = {
   file: string;

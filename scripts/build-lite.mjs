@@ -56,6 +56,11 @@ run(
 const exe = join(dest, "release/bankdesk.exe");
 const bytes = readFileSync(exe);
 for (const term of [
+  "lite_home",
+  "lite_project",
+  "lite_month",
+  "lite_migrate",
+  "lite_backup",
   "lite_snapshot",
   "lite_action",
   "lite_export",

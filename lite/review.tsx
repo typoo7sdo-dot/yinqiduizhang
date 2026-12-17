@@ -10,6 +10,7 @@ import {
   balanceText,
   hintText,
   labelPage,
+  monthLabel,
   status,
 } from "./model";
 import type { Desk } from "./use-desk";
@@ -43,6 +44,11 @@ export function Review({ data, desk, row, append, close, next }: Props) {
   const originalRemember =
     !!row.format && !!row.raw_account && row.status !== "confirmed";
   const [remember, setRemember] = useState(originalRemember);
+  const crossed = !!draft.date && draft.date.slice(0, 7) !== data.month;
+  const [confirmedDate, confirmDate] = useState(
+    !append && row.confirmed_month === data.month ? row.date : "",
+  );
+  const confirmPeriod = crossed && confirmedDate === draft.date;
   const edited =
     JSON.stringify(draft) !== JSON.stringify(initial) ||
     remember !== originalRemember;
@@ -79,7 +85,11 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     close();
   }
   async function save(advance: boolean) {
-    if (excluded || busy) return;
+    if (excluded || busy || (crossed && !confirmPeriod)) return;
+    if (!data.allow_missing_bank && !draft.bank.trim()) {
+      void message.warning("请补全开户行后保存。");
+      return;
+    }
     const balance = readAmount(draft.balance);
     if (!draft.account.trim() || !balance || !draft.date) {
       void message.warning(
@@ -92,6 +102,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
       balance,
       account: draft.account.trim(),
       bank: draft.bank.trim(),
+      confirm_period: confirmPeriod,
       currency: draft.currency.trim().toUpperCase(),
     };
     const result = await desk.apply(
@@ -139,7 +150,9 @@ export function Review({ data, desk, row, append, close, next }: Props) {
       }
     >
       <div className="review-grid">
-        <Preview row={row} page={page} go={go} />
+        {desk.scope && (
+          <Preview {...desk.scope} row={row} page={page} go={go} />
+        )}
         <form
           className="review-form"
           onSubmit={(e) => {
@@ -169,6 +182,50 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 </div>
               </div>
             )}
+            <div className="field-pair">
+              <div>
+                <label htmlFor="row-bank">
+                  开户行 {data.allow_missing_bank && <span>选填</span>}
+                </label>
+                <Input
+                  id="row-bank"
+                  aria-label="开户行"
+                  placeholder="填写银行名称"
+                  value={draft.bank}
+                  required={!data.allow_missing_bank}
+                  disabled={excluded}
+                  onChange={(e) => change({ ...draft, bank: e.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="row-currency">
+                  币种 <span>选填</span>
+                </label>
+                <Input
+                  id="row-currency"
+                  pattern="[A-Za-z]{3}"
+                  placeholder="如 USD"
+                  value={draft.currency}
+                  maxLength={3}
+                  disabled={excluded}
+                  onChange={(e) =>
+                    change({ ...draft, currency: e.target.value.toUpperCase() })
+                  }
+                />
+              </div>
+            </div>
+            {!append &&
+              !excluded &&
+              row.raw_bank &&
+              row.raw_bank !== draft.bank && (
+                <button
+                  type="button"
+                  className="raw-account break"
+                  onClick={() => change({ ...draft, bank: row.raw_bank })}
+                >
+                  使用原件开户行 {row.raw_bank}
+                </button>
+              )}
             <label htmlFor="row-account">账号</label>
             <div className="pick-account">
               <Input
@@ -257,7 +314,10 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   value={draft.date}
                   required
                   disabled={excluded}
-                  onChange={(e) => change({ ...draft, date: e.target.value })}
+                  onChange={(e) => {
+                    confirmDate("");
+                    change({ ...draft, date: e.target.value });
+                  }}
                 />
               </div>
             </div>
@@ -275,46 +335,33 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 ))}
               </div>
             )}
-            <div className="field-pair">
-              <div>
-                <label htmlFor="row-bank">
-                  银行 <span>选填</span>
-                </label>
-                <Input
-                  id="row-bank"
-                  value={draft.bank}
-                  disabled={excluded}
-                  onChange={(e) => change({ ...draft, bank: e.target.value })}
-                />
-              </div>
-              <div>
-                <label htmlFor="row-currency">
-                  币种 <span>选填</span>
-                </label>
-                <Input
-                  id="row-currency"
-                  pattern="[A-Za-z]{3}"
-                  placeholder="如 USD"
-                  value={draft.currency}
-                  maxLength={3}
-                  disabled={excluded}
+            {crossed && !excluded && (
+              <div className="attention">
+                <div>
+                  日期不在{monthLabel(data.month)}
+                  。请核对日期，或在列表的更多操作中将整份原件转到其他月份。
+                </div>
+                <Checkbox
+                  checked={confirmPeriod}
                   onChange={(e) =>
-                    change({ ...draft, currency: e.target.value.toUpperCase() })
+                    confirmDate(e.target.checked ? draft.date : "")
                   }
-                />
+                >
+                  确认按原日期跨期归入{monthLabel(data.month)}
+                </Checkbox>
               </div>
-            </div>
+            )}
             {!append && !excluded && row.format && (
               <div className="remember">
                 <Checkbox
                   checked={remember}
                   onChange={(e) => setRemember(e.target.checked)}
                 >
-                  记住此格式与账号的对应关系
+                  记住此开户行、账号和对账单格式
                 </Checkbox>
                 <small>
                   {row.raw_account
-                    ? "保存到账号簿，仅记住账号，不沿用余额和日期。"
+                    ? "本项目内跨月匹配，每次重新读取余额和日期。"
                     : "未读到完整账号。下次若无法唯一匹配，只给出候选，余额仍须核实。"}
                 </small>
               </div>
@@ -359,7 +406,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 <Button
                   htmlType="submit"
                   type={hasNext ? "default" : "primary"}
-                  disabled={busy}
+                  disabled={busy || (crossed && !confirmPeriod)}
                 >
                   {append ? "确认补录" : "保存确认"}
                 </Button>
@@ -367,6 +414,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   <Button
                     type="primary"
                     loading={busy}
+                    disabled={crossed && !confirmPeriod}
                     onClick={() => save(true)}
                   >
                     确认并下一条

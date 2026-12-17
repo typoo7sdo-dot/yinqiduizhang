@@ -1,7 +1,7 @@
 {
   "productName": "对账单助手",
   "mainBinaryName": "bankdesk-lite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "local.bankdesk.statements",
   "build": {
     "beforeDevCommand": "npx vite lite --port 1421 --strictPort",

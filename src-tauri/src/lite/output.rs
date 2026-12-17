@@ -14,10 +14,14 @@ pub(super) fn workbook(rows: &[&Row]) -> Res<Vec<u8>> {
         return Err("超过 Excel 工作表行数限制，请分批导出".into());
     }
 
+    let mut bank_width = 24;
     let mut account_width = 30;
     let mut balance_width = 24;
     for (i, row) in rows.iter().enumerate() {
         let invalid = |field: &str| format!("第 {} 条记录的{field}无效，请复核", i + 1);
+        if super::bank_name(&row.bank).as_deref() != Ok(row.bank.as_str()) {
+            return Err(invalid("开户行"));
+        }
         let account = row.account.trim();
         if account.is_empty()
             || account != row.account
@@ -42,14 +46,30 @@ pub(super) fn workbook(rows: &[&Row]) -> Res<Vec<u8>> {
         }) {
             return Err(invalid("日期"));
         }
+        let width = row
+            .bank
+            .chars()
+            .map(|c| if c.is_ascii() { 1 } else { 2 })
+            .sum::<usize>();
+        bank_width = bank_width.max(width + 5);
         account_width = account_width.max(account.chars().count() + 5);
         balance_width = balance_width.max(row.balance.len() + 8);
     }
-    render(rows, account_width.min(76), balance_width.min(50))
-        .map_err(|e| format!("无法生成对账单 Excel，{e}"))
+    render(
+        rows,
+        bank_width.min(65),
+        account_width.min(76),
+        balance_width.min(50),
+    )
+    .map_err(|e| format!("无法生成对账单 Excel，{e}"))
 }
 
-fn render(rows: &[&Row], account_width: usize, balance_width: usize) -> Result<Vec<u8>, XlsxError> {
+fn render(
+    rows: &[&Row],
+    bank_width: usize,
+    account_width: usize,
+    balance_width: usize,
+) -> Result<Vec<u8>, XlsxError> {
     let mut book = Workbook::new();
     let sheet = book.add_worksheet();
     sheet
@@ -57,13 +77,14 @@ fn render(rows: &[&Row], account_width: usize, balance_width: usize) -> Result<V
         .set_tab_color(0x086858)
         .set_screen_gridlines(false)
         .set_default_row_height(23)
-        .set_column_width(0, account_width as f64)?
-        .set_column_width(1, balance_width as f64)?
-        .set_column_width(2, 20)?
+        .set_column_width(0, bank_width as f64)?
+        .set_column_width(1, account_width as f64)?
+        .set_column_width(2, balance_width as f64)?
+        .set_column_width(3, 20)?
         .set_row_height(0, 29)?
         .set_freeze_panes(1, 0)?
-        .autofilter(0, 0, rows.len() as u32, 2)?
-        .set_portrait()
+        .autofilter(0, 0, rows.len() as u32, 3)?
+        .set_landscape()
         .set_paper_size(9)
         .set_print_fit_to_pages(1, 0)
         .set_print_center_horizontally(true)
@@ -81,7 +102,7 @@ fn render(rows: &[&Row], account_width: usize, balance_width: usize) -> Result<V
         .set_align(FormatAlign::Center)
         .set_font_color(0xFFFFFF)
         .set_background_color(0x086858);
-    for (col, title) in ["账号", "余额", "日期"].iter().enumerate() {
+    for (col, title) in ["开户行", "账号", "余额", "日期"].iter().enumerate() {
         sheet.write_string_with_format(0, col as u16, *title, &header)?;
     }
     let styles = [base.clone(), base.set_background_color(0xEFF7F5)].map(|stripe| {
@@ -101,8 +122,9 @@ fn render(rows: &[&Row], account_width: usize, balance_width: usize) -> Result<V
         let (account, balance, date) = &styles[i % 2];
         let day = ExcelDateTime::parse_from_str(&row.date)?;
         sheet
-            .write_string_with_format(y, 0, &row.account, account)?
-            .write_date_with_format(y, 2, &day, date)?;
+            .write_string_with_format(y, 0, &row.bank, account)?
+            .write_string_with_format(y, 1, &row.account, account)?
+            .write_date_with_format(y, 3, &day, date)?;
 
         // Excel has 15 significant digits. Keep the exact original string
         // when writing a number would change even one digit of the balance.
@@ -113,9 +135,9 @@ fn render(rows: &[&Row], account_width: usize, balance_width: usize) -> Result<V
             let format = balance
                 .clone()
                 .set_num_format(format!("{pattern};[Red]-{pattern};{pattern}"));
-            sheet.write_number_with_format(y, 1, v, &format)?;
+            sheet.write_number_with_format(y, 2, v, &format)?;
         } else {
-            sheet.write_string_with_format(y, 1, value, &balance.clone().set_num_format("@"))?;
+            sheet.write_string_with_format(y, 2, value, &balance.clone().set_num_format("@"))?;
         }
     }
     book.save_to_buffer()
@@ -137,8 +159,9 @@ mod tests {
     }
 
     #[test]
-    fn exact_three_column_snapshot_preserves_dates_zero_and_long_accounts() {
-        let a = entry("00000001234567890123", "-42.078", "2024-02-29");
+    fn four_columns_preserve_bank_names_blanks_dates_zero_and_long_accounts() {
+        let mut a = entry("00000001234567890123", "-42.078", "2024-02-29");
+        a.bank = "中国农业银行".into();
         let b = entry("001002", "0.00", "2025-03-05");
         let c = entry("001003", "123456789012345.01", "2025-04-30");
         let bytes = workbook(&[&a, &b, &c]).unwrap();
@@ -146,15 +169,18 @@ mod tests {
         assert_eq!(book.sheet_names(), [SHEET]);
         assert!(book.worksheet_formula(SHEET).unwrap().is_empty());
         let range = book.worksheet_range(SHEET).unwrap();
-        assert_eq!(range.get_size(), (4, 3));
-        assert_eq!(range[(0, 0)], "账号");
-        assert_eq!(range[(0, 1)], "余额");
-        assert_eq!(range[(0, 2)], "日期");
-        assert_eq!(range[(1, 0)], "00000001234567890123");
-        assert_eq!(range[(1, 1)].as_f64(), Some(-42.078));
-        assert_eq!(range[(2, 1)].as_f64(), Some(0.0));
-        assert_eq!(range[(3, 1)], "123456789012345.01");
-        let Data::DateTime(day) = &range[(1, 2)] else {
+        assert_eq!(range.get_size(), (4, 4));
+        assert_eq!(range[(0, 0)], "开户行");
+        assert_eq!(range[(0, 1)], "账号");
+        assert_eq!(range[(0, 2)], "余额");
+        assert_eq!(range[(0, 3)], "日期");
+        assert_eq!(range[(1, 0)], "中国农业银行");
+        assert!(range[(2, 0)].is_empty());
+        assert_eq!(range[(1, 1)], "00000001234567890123");
+        assert_eq!(range[(1, 2)].as_f64(), Some(-42.078));
+        assert_eq!(range[(2, 2)].as_f64(), Some(0.0));
+        assert_eq!(range[(3, 2)], "123456789012345.01");
+        let Data::DateTime(day) = &range[(1, 3)] else {
             panic!("截止日应为 Excel 日期");
         };
         let (y, m, d, ..) = day.to_ymd_hms_milli();

@@ -2,20 +2,18 @@ use super::*;
 use crate::{
     changes,
     engine::{err, Pages},
-    project,
-    workspace::output::{next_name, write_checked},
+    project as fsx,
+    workspace::output::{next_name, write_checked, Pending},
     Doc,
 };
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 const INPUT: &str = "01_对账单原件";
-const OUTPUT: &str = "02_导出结果";
-const DATABASE: &str = "对账单数据.sqlite";
+use super::project::{OLD_DB as DATABASE, OUTPUT};
 
 #[derive(Serialize)]
 pub(crate) struct ReadResult {
@@ -55,6 +53,7 @@ fn blocked(name: &str) -> bool {
                 | "06_已移除文件"
                 | "导出结果"
                 | "项目备份"
+                | "旧版资料归档"
                 | "NODE_MODULES"
                 | "TARGET"
                 | "DIST"
@@ -77,6 +76,7 @@ pub(crate) fn selected_files(roots: &[PathBuf], library: &Path) -> Res<Vec<PathB
                     && !(e.file_type().is_dir()
                         && (path.join(DATABASE).is_file()
                             || path == library
+                            || path.join(".bankdesk").exists()
                             || matches!(e.file_name().to_str(), Some(INPUT | OUTPUT))))
             })
         {
@@ -100,102 +100,284 @@ pub(crate) fn selected_files(roots: &[PathBuf], library: &Path) -> Res<Vec<PathB
             }
         }
     }
-    if files.is_empty() && !roots.is_empty() {
+    if files.is_empty() && !roots.is_empty() && !roots.iter().all(|p| p.starts_with(library)) {
         return Err("没有可读取的对账单。请选择 PDF、XLSX 或包含它们的文件夹。".into());
     }
     Ok(files)
 }
 
 pub(crate) struct Library {
-    pub root: PathBuf,
+    pub(super) project: LiteProject,
+    pub(super) month: String,
 }
+
+fn archived_copy(
+    input: &Path,
+    subdir: &Path,
+    file: &str,
+    bytes: &[u8],
+) -> Res<(PathBuf, Option<Pending>)> {
+    let mut dir = input.to_owned();
+    for part in subdir.components() {
+        let std::path::Component::Normal(s) = part else {
+            return Err("原件相对目录无效".into());
+        };
+        dir = fsx::subdir(&dir, s.to_str().ok_or("原件目录编码无效")?)?;
+    }
+    let (stem, ext) = file.rsplit_once('.').ok_or("缺少原件扩展名")?;
+    for n in 1..=10000 {
+        let name = if n == 1 {
+            file.to_owned()
+        } else {
+            format!("{stem}_V{n}.{ext}")
+        };
+        let target = fsx::resolve(&dir, &name)?;
+        if !target.try_exists().map_err(err)? {
+            let pending = write_checked(&target, bytes)?;
+            return Ok((target, Some(pending)));
+        }
+        if target.is_file() && fs::read(&target).map_err(err)? == bytes {
+            return Ok((target, None));
+        }
+    }
+    Err("同名原件版本过多，请修改文件名".into())
+}
+
 impl Library {
-    pub fn new(root: PathBuf) -> Res<Self> {
-        fs::create_dir_all(&root).map_err(|e| format!("无法创建对账单数据目录。{e}"))?;
-        project::subdir(&root, INPUT)?;
-        project::subdir(&root, OUTPUT)?;
-        Ok(Self { root })
-    }
-    fn db(&self) -> Res<Connection> {
-        let db = Connection::open(project::resolve(&self.root, DATABASE)?).map_err(err)?;
-        db.busy_timeout(Duration::from_secs(5)).map_err(err)?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS lite_book(
-            id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, data TEXT NOT NULL);
-            INSERT OR IGNORE INTO lite_book VALUES(1,0,'{}');",
-        )
-        .map_err(err)?;
-        Ok(db)
-    }
-    fn load(db: &Connection, expected: Option<i64>) -> Res<(i64, Book)> {
-        let (rev, data): (i64, String) = db
-            .query_row("SELECT rev,data FROM lite_book WHERE id=1", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+    // Fingerprint the month's input tree before queuing OCR. Do not fill
+    // "scan new" with success notices for files already in this project.
+    pub fn scan(&self) -> Res<Vec<PathBuf>> {
+        let input = self.input_folder()?;
+        let paths = selected_files(std::slice::from_ref(&input), &self.project.root)?;
+        let db = self.project.db()?;
+        let mut check = db
+            .prepare(
+                "SELECT EXISTS(SELECT 1 FROM lite_source WHERE month=?1 AND source=?2 AND path=?3)
+           OR EXISTS(SELECT 1 FROM lite_skipped WHERE month=?1 AND source=?2)",
+            )
             .map_err(err)?;
+        let mut pending = Vec::new();
+        for path in paths {
+            fsx::relative(&input, &path)?;
+            let relative = fsx::relative(&self.project.root, &path)?;
+            let digest = (|| -> std::io::Result<_> {
+                let mut hash = blake3::Hasher::new();
+                hash.update_reader(fs::File::open(&path)?)?;
+                Ok(hash.finalize().to_hex().to_string())
+            })();
+            if let Ok(hash) = digest {
+                if check
+                    .query_row(params![self.month, hash, relative], |r| r.get::<_, bool>(0))
+                    .map_err(err)?
+                {
+                    continue;
+                }
+            }
+            pending.push(path);
+        }
+        Ok(pending)
+    }
+
+    pub fn input_folder(&self) -> Res<PathBuf> {
+        Ok(project::month_dirs(&self.project.root, &self.month)?.0)
+    }
+    pub fn export_folder(&self) -> Res<PathBuf> {
+        Ok(project::month_dirs(&self.project.root, &self.month)?.1)
+    }
+    fn load(&self, db: &Connection, expected: Option<i64>) -> Res<(i64, Book)> {
+        let (rev,shared,entries):(i64,String,String)=db.query_row(
+            "SELECT rev,shared,entries FROM lite_project JOIN lite_month ON month=last WHERE last=?1",
+            [&self.month],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+        ).map_err(|_|"当前月份已切换或数据不可用，请重新打开项目")?;
         if expected.is_some_and(|v| v != rev) {
             return Err("数据已更新，请刷新后重试".into());
         }
-        Ok((rev, serde_json::from_str(&data).map_err(err)?))
+        let mut book: Book = serde_json::from_str(&shared).map_err(err)?;
+        book.entries = serde_json::from_str(&entries).map_err(err)?;
+        book.month.clone_from(&self.month);
+        Ok((rev, book))
     }
-    fn save(db: &Connection, rev: i64, book: &Book) -> Res<i64> {
+    fn save(db: &Connection, rev: i64, book: &mut Book) -> Res<i64> {
+        let entries = std::mem::take(&mut book.entries);
+        let month = std::mem::take(&mut book.month);
+        let shared = serde_json::to_string(book).map_err(err)?;
+        book.entries = entries;
+        book.month = month;
         if db
             .execute(
-                "UPDATE lite_book SET rev=rev+1, data=? WHERE id=1 AND rev=?",
-                params![serde_json::to_string(book).map_err(err)?, rev],
+                "UPDATE lite_project SET rev=rev+1,shared=?1 WHERE rev=?2 AND last=?3",
+                params![shared, rev, book.month],
             )
             .map_err(err)?
             != 1
+            || db
+                .execute(
+                    "UPDATE lite_month SET entries=?1 WHERE month=?2",
+                    params![
+                        serde_json::to_string(&book.entries).map_err(err)?,
+                        book.month
+                    ],
+                )
+                .map_err(err)?
+                != 1
         {
-            return Err("本批记录已更新，请刷新".into());
+            return Err("当前项目或月份已更新，请刷新".into());
         }
         Ok(rev + 1)
     }
     pub fn snapshot(&self) -> Res<Snapshot> {
-        let (rev, book) = Self::load(&self.db()?, None)?;
-        Ok(book.view(self.root.display().to_string(), rev))
+        let (rev, book) = self.load(&self.project.db()?, None)?;
+        Ok(book.view(self.project.root.display().to_string(), rev))
     }
     pub fn action(&self, rev: i64, op: Action) -> Res<Snapshot> {
-        let mut db = self.db()?;
+        let mut db = self.project.db()?;
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(err)?;
-        let (_, mut book) = Self::load(&tx, Some(rev))?;
+        let (_, mut book) = self.load(&tx, Some(rev))?;
+        let mut pending = None;
         if matches!(op.action.as_str(), "review" | "append") {
-            let raw = &book
+            let row = &book
                 .entries
                 .iter()
                 .find(|e| e.raw.id == op.id)
                 .ok_or("未找到该记录")?
                 .raw;
-            self.verify(raw)?;
+            self.verify(&tx, row)?;
         }
-        book.apply(op)?;
-        let next = Self::save(&tx, rev, &book)?;
+        if op.action == "move" {
+            pending = self.transfer(&tx, &mut book, &op.source, &op.month)?;
+        } else {
+            if matches!(op.action.as_str(), "clear" | "remove") {
+                let only = if op.action == "remove" {
+                    Some(&op.source)
+                } else {
+                    None
+                };
+                // Keep original copies but suppress unintentional re-import by scan.
+                tx.execute(
+                    "INSERT OR IGNORE INTO lite_skipped SELECT month,source FROM lite_source
+                    WHERE month=?1 AND (?2 IS NULL OR source=?2)",
+                    params![self.month, only],
+                )
+                .map_err(err)?;
+                tx.execute(
+                    "DELETE FROM lite_source WHERE month=?1 AND (?2 IS NULL OR source=?2)",
+                    params![self.month, only],
+                )
+                .map_err(err)?;
+            }
+            book.apply(op)?;
+        }
+        let next = Self::save(&tx, rev, &mut book)?;
         tx.commit().map_err(err)?;
-        Ok(book.view(self.root.display().to_string(), next))
+        if let Some(f) = pending {
+            f.finish()
+        }
+        Ok(book.view(self.project.root.display().to_string(), next))
     }
 
-    // Store original names under content-addressed subdirectories. A file
-    // replaced externally must never silently change a saved preview.
-    fn archived(&self, source: &str, file: &str) -> Res<PathBuf> {
-        if source.len() != 64 || !source.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("无效的来源标识".into());
+    fn transfer(
+        &self,
+        db: &Connection,
+        book: &mut Book,
+        source: &str,
+        month: &str,
+    ) -> Res<Option<Pending>> {
+        crate::month_end(month)?;
+        if month == self.month {
+            return Err("请选择其他月份".into());
         }
-        project::component(file)?;
-        project::resolve(&self.root, &format!("{INPUT}/{}/{file}", &source[..20]))
+        let data: String = db
+            .query_row(
+                "SELECT entries FROM lite_month WHERE month=?1",
+                [month],
+                |r| r.get(0),
+            )
+            .map_err(|_| "请先新建目标月份")?;
+        let mut entries: Vec<Entry> = serde_json::from_str(&data).map_err(err)?;
+        let raw = &book
+            .entries
+            .iter()
+            .find(|e| e.raw.source == source)
+            .ok_or("没有该原件")?
+            .raw;
+        let bytes = self.verify(db, raw)?;
+        let old = self.archived(db, source)?;
+        let parent = old
+            .parent()
+            .and_then(|p| p.strip_prefix(self.input_folder().ok()?).ok())
+            .ok_or("原件目录无效")?;
+        let (input, _) = project::month_dirs(&self.project.root, month)?;
+        let (dest, pending) = archived_copy(&input, parent, &raw.file, &bytes)?;
+        let name = dest
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or("原件名称无效")?;
+        let mut keep = Vec::new();
+        for mut e in std::mem::take(&mut book.entries) {
+            if e.raw.source == source {
+                e.raw.file = name.into();
+                if let Some(r) = &mut e.review {
+                    r.file = name.into();
+                    r.confirmed_month.clear();
+                }
+                entries.push(e)
+            } else {
+                keep.push(e)
+            }
+        }
+        book.entries = keep;
+        db.execute(
+            "UPDATE lite_month SET entries=?1 WHERE month=?2",
+            params![serde_json::to_string(&entries).map_err(err)?, month],
+        )
+        .map_err(err)?;
+        db.execute(
+            "INSERT OR IGNORE INTO lite_skipped VALUES(?1,?2)",
+            params![self.month, source],
+        )
+        .map_err(err)?;
+        db.execute(
+            "DELETE FROM lite_skipped WHERE month=?1 AND source=?2",
+            params![month, source],
+        )
+        .map_err(err)?;
+        db.execute(
+            "UPDATE lite_source SET month=?1,path=?2 WHERE source=?3",
+            params![month, fsx::relative(&self.project.root, &dest)?, source],
+        )
+        .map_err(err)?;
+        Ok(pending)
     }
-    fn verify(&self, row: &Row) -> Res<Vec<u8>> {
-        let path = self.archived(&row.source, &row.file)?;
-        let b = fs::read(&path)
-            .map_err(|_| format!("缺少原件 {}，请恢复后重试或移除再导入", row.file))?;
-        if blake3::hash(&b).to_hex().as_str() != row.source {
-            return Err(format!("原件 {} 已变更，请核对并重新导入", row.file));
+
+    fn archived(&self, db: &Connection, source: &str) -> Res<PathBuf> {
+        let path: String = db
+            .query_row(
+                "SELECT path FROM lite_source WHERE month=?1 AND source=?2",
+                params![self.month, source],
+                |r| r.get(0),
+            )
+            .map_err(|_| "未找到当月原件索引")?;
+        let dest = fsx::resolve(&self.project.root, &path)?;
+        fsx::relative(&self.input_folder()?, &dest)?;
+        Ok(dest)
+    }
+    fn verify(&self, db: &Connection, row: &Row) -> Res<Vec<u8>> {
+        let path = self.archived(db, &row.source)?;
+        let bytes = fs::read(&path)
+            .map_err(|_| format!("缺少原件 {}，请恢复或移除后重新导入", row.file))?;
+        if blake3::hash(&bytes).to_hex().as_str() != row.source {
+            return Err(format!(
+                "原件 {} 已变更，请核对并移除旧记录后重新导入",
+                row.file
+            ));
         }
-        Ok(b)
+        Ok(bytes)
     }
     pub fn preview(&self, source: &str, page: usize) -> Res<(Vec<u8>, bool)> {
-        let (_, book) = Self::load(&self.db()?, None)?;
+        let db = self.project.db()?;
+        let (_, book) = self.load(&db, None)?;
         let row = &book
             .entries
             .iter()
@@ -206,28 +388,94 @@ impl Library {
             return Err("无效的页码".into());
         }
         Ok((
-            self.verify(row)?,
+            self.verify(&db, row)?,
             row.file.to_ascii_lowercase().ends_with(".xlsx"),
         ))
     }
+    #[cfg(test)]
     pub fn read(&self, path: &Path, extract: impl FnOnce(&Doc) -> Res<Pages>) -> Res<ReadResult> {
+        self.import(path, Path::new(""), false, extract)
+    }
+
+    pub fn import(
+        &self,
+        path: &Path,
+        subdir: &Path,
+        scan: bool,
+        extract: impl FnOnce(&Doc) -> Res<Pages>,
+    ) -> Res<ReadResult> {
         let file = path
             .file_name()
-            .and_then(|s| s.to_str())
+            .and_then(|v| v.to_str())
             .ok_or("文件名编码无效")?;
-        project::component(file)?;
+        fsx::component(file)?;
         if blocked(file) {
             return Ok(ReadResult::skip("跳过非对账单文件"));
+        }
+        let input = self.input_folder()?;
+        let in_place = path.starts_with(&input);
+        if in_place {
+            fsx::relative(&input, path)?;
+        } else if scan || path.starts_with(&self.project.root) {
+            return Err("仅允许读取当月的银行对账单目录或外部原件".into());
         }
         changes::check_type(path)?;
         let bytes = fs::read(path).map_err(err)?;
         let hash = blake3::hash(&bytes).to_hex().to_string();
-        let mut db = self.db()?;
-        let (rev, book) = Self::load(&db, None)?;
-        if book.entries.iter().any(|e| e.raw.source == hash) {
-            return Ok(ReadResult::skip("相同内容已在本批次中"));
+        let mut db = self.project.db()?;
+        let (rev, _) = self.load(&db, None)?;
+        if scan
+            && db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM lite_skipped WHERE month=?1 AND source=?2)",
+                    params![self.month, hash],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(err)?
+        {
+            return Ok(ReadResult::skip("已移除或转至其他月份，跳过留存原件"));
         }
-        drop(book);
+        if in_place {
+            let rel = fsx::relative(&self.project.root, path)?;
+            let changed: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM lite_source WHERE path=?1 AND source<>?2)",
+                    params![rel, hash],
+                    |r| r.get(0),
+                )
+                .map_err(err)?;
+            if changed {
+                return Err("原件已被覆盖，请核对并移除旧记录后重新扫描".into());
+            }
+        }
+        if let Some(month) = db
+            .query_row(
+                "SELECT month FROM lite_source WHERE source=?1",
+                [&hash],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(err)?
+        {
+            if month == self.month {
+                let archived = self.archived(&db, &hash)?;
+                if !fs::read(&archived).is_ok_and(|b| b == bytes) {
+                    if !archived.exists() && in_place {
+                        db.execute(
+                            "UPDATE lite_source SET path=?1 WHERE source=?2",
+                            params![fsx::relative(&self.project.root, path)?, hash],
+                        )
+                        .map_err(err)?;
+                        return Ok(ReadResult::skip("已按指纹重新关联移动后的原件"));
+                    }
+                    return Err("留存原件缺失或指纹不一致，请恢复原件或移除后重新导入".into());
+                }
+                return Ok(ReadResult::skip("相同内容已在本月"));
+            }
+            return Ok(ReadResult::skip(&format!(
+                "已收录在 {month}，如需调整请使用转到其他月份"
+            )));
+        }
         let doc = Doc {
             path: path.to_str().ok_or("文件路径编码无效")?.into(),
             hash: hash.clone(),
@@ -244,32 +492,43 @@ impl Library {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(err)?;
-        let (_, mut book) = Self::load(&tx, Some(rev))?;
-        let dir = project::subdir(&self.root, INPUT)?;
-        project::subdir(&dir, &hash[..20])?;
-        let dest = self.archived(&hash, file)?;
-        let pending = if dest.try_exists().map_err(err)? {
-            if fs::read(&dest).map_err(err)? != bytes {
-                return Err("同名留存原件内容已变更，请先核实原件目录".into());
+        let (_, mut book) = self.load(&tx, Some(rev))?;
+        let (dest, pending) = if in_place {
+            if fs::read(path).map_err(err)? != bytes {
+                return Err("识别期间原件已发生变化，请重试".into());
             }
-            None
+            (path.to_owned(), None)
         } else {
-            Some(write_checked(&dest, &bytes)?)
+            archived_copy(&input, subdir, file, &bytes)?
         };
+        let display = dest
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or("原件名称无效")?;
+        tx.execute(
+            "INSERT INTO lite_source VALUES(?1,?2,?3)",
+            params![hash, self.month, fsx::relative(&self.project.root, &dest)?],
+        )
+        .map_err(err)?;
+        tx.execute(
+            "DELETE FROM lite_skipped WHERE month=?1 AND source=?2",
+            params![self.month, hash],
+        )
+        .map_err(err)?;
         for (index, mut row) in rows.into_iter().enumerate() {
             row.pages = pages.texts.len();
             if row.page == 0 || row.page > row.end_page || row.end_page > row.pages {
                 return Err("无法核实原件页码范围".into());
             }
             row.id = format!("{hash}:{index}");
-            row.file = file.to_owned();
+            row.file = display.into();
             row.source = hash.clone();
             book.entries.push(Entry {
                 raw: row,
                 ..Default::default()
             })
         }
-        Self::save(&tx, rev, &book)?;
+        Self::save(&tx, rev, &mut book)?;
         tx.commit().map_err(err)?;
         if let Some(f) = pending {
             f.finish()
@@ -280,11 +539,11 @@ impl Library {
         })
     }
     pub fn export(&self, rev: i64, partial: bool) -> Res<Receipt> {
-        let mut db = self.db()?;
+        let mut db = self.project.db()?;
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(err)?;
-        let (_, book) = Self::load(&tx, Some(rev))?;
+        let (_, book) = self.load(&tx, Some(rev))?;
         let view = book.view(String::new(), rev);
         let rows: Vec<_> = view
             .rows
@@ -293,19 +552,20 @@ impl Library {
             .collect();
         let skipped = rows.len() != view.rows.len();
         if !partial && skipped {
-            return Err("本批仍有待复核或已排除的记录，请确认只导出可用记录".into());
+            return Err("本月仍有待复核或已排除的记录，请确认只导出可用记录".into());
         }
         let mut seen = HashSet::new();
         for r in &rows {
             if seen.insert(&r.source) {
-                self.verify(r)?;
+                self.verify(&tx, r)?;
             }
         }
         let bytes = output::workbook(&rows)?;
-        let dir = project::subdir(&self.root, OUTPUT)?;
+        let dir = self.export_folder()?;
         let name = format!(
-            "对账单提取_{}{}.xlsx",
-            chrono::Local::now().format("%Y%m%d"),
+            "对账单提取_{}年{}月{}.xlsx",
+            &self.month[..4],
+            &self.month[5..],
             if skipped { "_部分导出" } else { "" }
         );
         let path = next_name(&dir, &name)?;
@@ -316,8 +576,5 @@ impl Library {
             path: path.display().to_string(),
             count: rows.len(),
         })
-    }
-    pub fn export_folder(&self) -> Res<PathBuf> {
-        project::subdir(&self.root, OUTPUT)
     }
 }

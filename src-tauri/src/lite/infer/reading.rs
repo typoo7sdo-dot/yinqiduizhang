@@ -7,6 +7,10 @@ pub(super) fn line(s: &str) -> String {
         .replace("帐号", "账号")
         .replace("银行卡号", "账号")
         .replace("卡号", "账号");
+    // Standalone transaction counterparties must not supply a bank identity.
+    if rx!(r"^(?:(?:对方|收款人|付款人|交易对手|转入方|转出方) *(?:开户行|开户银行|银行名称)|(?:PAYEE|BENEFICIARY|COUNTERPARTY) BANK(?: NAME)?) *:").is_match(&s) {
+        return String::new();
+    }
     let s = rx!(r"^(?:银行)?(?:账户号码?|账户编号|存款账号|结算账号|账号) *[:：]? *")
         .replace(&s, "账号: ");
     if let Some(c) =
@@ -286,7 +290,17 @@ pub(super) fn table(text: &str, page: usize) -> Option<Vec<Row>> {
         ) else {
             continue;
         };
-        let bank_col = field(&["银行", "银行名称", "BANK", "BANKNAME"]);
+        let bank_col = field(&[
+            "开户行",
+            "开户银行",
+            "开户行名称",
+            "银行",
+            "银行名称",
+            "BANK",
+            "BANKNAME",
+            "FINANCIALINSTITUTION",
+            "BANQUE",
+        ]);
         let cc = field(&["币种", "货币", "CURRENCY"]);
         let mut rows = vec![];
         for (n, s) in text.lines().enumerate().skip(i + 1) {

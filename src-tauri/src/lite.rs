@@ -1,12 +1,16 @@
-//! Independent statement-only workspace. No Task, reconciliation or monthly
-//! data is opened by this variant. Only immutable extraction facts are reused.
+//! Independent statement-only workspace. Account identities and format mappings
+//! belong to the project, each view operates on one month's statements.
 use crate::{engine::Res, matching::amount, norm};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+#[cfg(test)]
+mod bank_tests;
 mod infer;
+pub(crate) mod legacy;
 mod output;
+mod project;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -43,6 +47,7 @@ pub(crate) fn numeric_account(range: &calamine::Range<calamine::Data>) -> bool {
     }
     false
 }
+pub(crate) use project::LiteProject;
 pub(crate) use store::{selected_files, Library};
 #[cfg(feature = "desktop")]
 pub(crate) use store::{ReadResult, Receipt};
@@ -56,11 +61,13 @@ pub struct Row {
     pub page: usize,
     pub end_page: usize,
     pub pages: usize,
+    pub raw_bank: String,
     pub bank: String,
     pub currency: String,
     pub raw_account: String,
     pub account: String,
     pub date: String,
+    pub confirmed_month: String,
     pub balance: String,
     pub format: String,
     pub format_name: String,
@@ -78,6 +85,9 @@ pub struct Row {
 pub struct Account {
     pub id: String,
     pub account: String,
+    // Stable source name. 0.1.0 accounts use their old display name until edited.
+    #[serde(default)]
+    pub origin_bank: String,
     pub bank: String,
     pub currency: String,
     pub note: String,
@@ -99,6 +109,7 @@ pub struct Rule {
 #[serde(default)]
 pub struct Action {
     pub action: String,
+    pub month: String,
     pub id: String,
     pub source: String,
     pub bank: String,
@@ -109,11 +120,15 @@ pub struct Action {
     pub balance: String,
     pub date: String,
     pub remember: bool,
+    pub allow_missing_bank: bool,
+    pub confirm_period: bool,
 }
 
 #[derive(Serialize)]
 pub struct Snapshot {
     pub root: String,
+    pub month: String,
+    pub allow_missing_bank: bool,
     pub rev: i64,
     pub rows: Vec<Row>,
     pub accounts: Vec<Account>,
@@ -130,6 +145,9 @@ struct Entry {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Book {
+    pub(super) allow_missing_bank: bool,
+    #[serde(default)]
+    month: String,
     entries: Vec<Entry>,
     accounts: Vec<Account>,
     rules: Vec<Rule>,
@@ -195,7 +213,8 @@ impl Action {
         }
         Ok(Account {
             id: self.id.clone(),
-            bank: field(&self.bank, "银行", 100)?,
+            origin_bank: String::new(),
+            bank: bank_name(&self.bank)?,
             account: account_no(&self.account)?,
             currency,
             note: field(&self.note, "备注", 250)?,
@@ -203,8 +222,42 @@ impl Action {
     }
 }
 
-fn identity(a: &Account) -> (String, String, String) {
-    (norm(&a.account), norm(&a.bank), norm(&a.currency))
+fn bank_name(s: &str) -> Res<String> {
+    let s = field(s, "开户行", 100)?;
+    if !s.is_empty() && !s.chars().any(char::is_alphabetic) {
+        return Err("请填写开户行名称".into());
+    }
+    Ok(s)
+}
+
+fn bank_id(s: &str) -> String {
+    let key = crate::matching::bank_key(s);
+    match key.as_str() {
+        "ECOBANKGHANA" | "ECOBANKGHANALIMITED" | "ECOBANKGHANALTD" => "ECOBANK".into(),
+        "中国农业银行股份有限公司" | "农业银行" | "农行" | "AGRICULTURALBANKOFCHINA" => {
+            "中国农业银行".into()
+        }
+        _ => key,
+    }
+}
+
+impl Account {
+    fn origin(&self) -> &str {
+        if self.origin_bank.is_empty() {
+            &self.bank
+        } else {
+            &self.origin_bank
+        }
+    }
+
+    fn matches_bank(&self, bank: &str) -> bool {
+        let key = bank_id(bank);
+        !key.is_empty() && (key == bank_id(self.origin()) || key == bank_id(&self.bank))
+    }
+}
+
+fn outside_month(date: &str, month: &str) -> bool {
+    !month.is_empty() && date.get(..7).is_some_and(|prefix| prefix != month)
 }
 
 impl Book {
@@ -218,8 +271,12 @@ impl Book {
         // Currency and company are deliberately absent in this export, so
         // even cross-currency duplicates must be resolved before publishing.
         let mut groups = HashMap::<(String, String), Vec<usize>>::new();
-        for e in self.entries {
+        for mut e in self.entries {
+            if e.raw.raw_bank.is_empty() {
+                e.raw.raw_bank.clone_from(&e.raw.bank);
+            }
             let mut row = if let Some(mut r) = e.review {
+                r.raw_bank.clone_from(&e.raw.raw_bank);
                 if !self
                     .accounts
                     .iter()
@@ -247,6 +304,22 @@ impl Book {
                 }
                 raw
             };
+            if row.bank.trim().is_empty() {
+                if !self.allow_missing_bank {
+                    row.issues.push("未找到唯一的开户行，请补充银行名称".into());
+                }
+            } else if let Err(issue) = bank_name(&row.bank) {
+                row.issues.push(issue);
+            }
+            if outside_month(&row.date, &self.month) && row.confirmed_month != self.month {
+                row.issues.push(format!(
+                    "对账单日期与当前月份 {} 不符，请核实日期、重新归月或明确确认跨期归档",
+                    self.month
+                ));
+            }
+            if !row.issues.is_empty() {
+                row.status = "pending".into();
+            }
             row.conflict.clear();
             if e.excluded {
                 row.status = "excluded".into()
@@ -259,24 +332,51 @@ impl Book {
             rows.push(row)
         }
         for ids in groups.values().filter(|v| v.len() > 1) {
-            let first = amount(&rows[ids[0]].balance);
-            let equal = first.is_some() && ids.iter().all(|&i| amount(&rows[i].balance) == first);
-            let kind = if equal {
-                "重复记录"
-            } else {
-                "余额冲突"
-            };
-            let msg = format!(
-                "同一账号和日期有 {} 条{kind}，请更正或排除多余记录",
-                ids.len()
-            );
+            let mut banks = std::collections::BTreeMap::<String, Vec<usize>>::new();
+            let mut unknown = false;
             for &i in ids {
-                rows[i].conflict = msg.clone();
+                let r = &rows[i];
+                let display = bank_id(&r.bank);
+                unknown |= display.is_empty();
+                if let Some(account) = self.accounts.iter().find(|a| a.id == r.matched) {
+                    let origin = bank_id(account.origin());
+                    if !origin.is_empty() && origin != display {
+                        banks.entry(origin).or_default().push(i);
+                    }
+                }
+                banks.entry(display).or_default().push(i);
+            }
+            // A blank bank is never evidence that two numbers belong to different banks.
+            if unknown {
+                for &i in ids {
+                    rows[i].conflict =
+                        "同一账号和日期有未明确开户行的记录，请核对或排除多余记录".into();
+                }
+                continue;
+            }
+            for members in banks.values().filter(|v| v.len() > 1) {
+                let first = amount(&rows[members[0]].balance);
+                let equal =
+                    first.is_some() && members.iter().all(|&i| amount(&rows[i].balance) == first);
+                let kind = if equal {
+                    "重复记录"
+                } else {
+                    "余额冲突"
+                };
+                let msg = format!(
+                    "同一开户行、账号和日期有 {} 条{kind}，请更正或排除多余记录",
+                    members.len()
+                );
+                for &i in members {
+                    rows[i].conflict.clone_from(&msg);
+                }
             }
         }
         Snapshot {
             rev,
             root,
+            month: self.month,
+            allow_missing_bank: self.allow_missing_bank,
             rows,
             accounts: self.accounts,
             rules: self.rules,
@@ -290,11 +390,12 @@ impl Book {
     }
 
     fn edit_account(&mut self, mut a: Account) -> Res<()> {
-        if self
-            .accounts
-            .iter()
-            .any(|other| other.id != a.id && identity(other) == identity(&a))
-        {
+        if self.accounts.iter().any(|other| {
+            other.id != a.id
+                && norm(&other.account) == norm(&a.account)
+                && norm(&other.currency) == norm(&a.currency)
+                && (other.matches_bank(&a.bank) || bank_id(&other.bank) == bank_id(&a.bank))
+        }) {
             return Err("账号簿中已有同一银行、币种和账号".into());
         }
         if a.id.is_empty() {
@@ -306,8 +407,11 @@ impl Book {
                 .iter()
                 .position(|v| v.id == a.id)
                 .ok_or("账号已不存在，请刷新")?;
-            if identity(&self.accounts[i]) != identity(&a) {
+            let prior = &self.accounts[i];
+            if norm(&prior.account) != norm(&a.account) || prior.currency != a.currency {
                 self.forget_account(&a.id)
+            } else {
+                a.origin_bank = prior.origin().to_owned();
             }
             self.accounts[i] = a;
         }
@@ -329,32 +433,44 @@ impl Book {
         let candidates: Vec<_> = self
             .accounts
             .iter()
-            .filter(|known| {
+            .enumerate()
+            .filter(|(_, known)| {
                 norm(&known.account) == norm(&a.account)
-                    && (known.bank.is_empty()
-                        || a.bank.is_empty()
-                        || norm(&known.bank) == norm(&a.bank))
+                    && (known.origin().is_empty()
+                        || (a.bank.is_empty() && raw.bank.is_empty())
+                        || known.matches_bank(&a.bank)
+                        || known.matches_bank(&raw.bank))
                     && (known.currency.is_empty()
                         || a.currency.is_empty()
                         || known.currency == a.currency)
             })
+            .map(|(i, _)| i)
             .collect();
-        let existing = candidates
-            .iter()
-            .find(|v| identity(v) == identity(&a))
-            .copied();
-        let account_id = if let Some(known) = existing.or_else(|| {
-            if candidates.len() == 1 {
-                Some(candidates[0])
-            } else {
-                None
-            }
+        let exact = candidates.iter().copied().find(|&i| {
+            let known = &self.accounts[i];
+            bank_id(&known.bank) == bank_id(&a.bank) && known.currency == a.currency
+        });
+        let account_id = if let Some(i) = exact.or_else(|| match candidates.as_slice() {
+            [i] => Some(*i),
+            _ => None,
         }) {
+            let known = &mut self.accounts[i];
+            if known.origin_bank.is_empty() {
+                known.origin_bank = if raw.bank.is_empty() {
+                    known.bank.clone()
+                } else {
+                    raw.bank.clone()
+                };
+            }
+            if !a.bank.is_empty() {
+                known.bank = a.bank;
+            }
             known.id.clone()
         } else if !candidates.is_empty() {
             return Err("账号簿内有多个同号账户，请补充银行或币种后再记忆".into());
         } else {
             a.id = self.next();
+            a.origin_bank.clone_from(&raw.bank);
             let id = a.id.clone();
             self.accounts.push(a);
             id
@@ -390,6 +506,7 @@ impl Book {
 
     fn apply(&mut self, op: Action) -> Res<()> {
         match op.action.as_str() {
+            "settings" => self.allow_missing_bank = op.allow_missing_bank,
             "clear" => self.entries.clear(),
             "remove" => {
                 if !self.entries.iter().any(|e| e.raw.source == op.source) {
@@ -420,7 +537,13 @@ impl Book {
                     return Err("请先恢复该条记录".into());
                 }
                 let a = op.info()?;
+                if a.bank.is_empty() && !self.allow_missing_bank {
+                    return Err("请填写开户行，或在项目设置中允许开户行为空".into());
+                }
                 let mut raw = self.entries[i].raw.clone();
+                if !raw.raw_bank.is_empty() {
+                    raw.bank.clone_from(&raw.raw_bank);
+                }
                 if op.action == "append" {
                     if op.page == 0 || op.page > raw.pages {
                         return Err("请选择原件页码".into());
@@ -438,6 +561,18 @@ impl Book {
                 }
                 let mut r = raw.clone();
                 r.date = date(&op.date)?;
+                if outside_month(&r.date, &self.month) {
+                    if !op.confirm_period {
+                        return Err(format!(
+                            "对账单日期与所选月份 {} 不符，请明确确认跨期归档",
+                            self.month
+                        ));
+                    }
+                    r.confirmed_month.clone_from(&self.month);
+                } else {
+                    r.confirmed_month.clear();
+                }
+                r.raw_bank.clone_from(&raw.bank);
                 r.balance = balance(&op.balance)?;
                 r.account.clone_from(&a.account);
                 r.bank.clone_from(&a.bank);

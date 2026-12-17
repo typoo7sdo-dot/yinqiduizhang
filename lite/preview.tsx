@@ -12,9 +12,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorText, type Entry } from "./model";
 
 type PageContents = { image: string; text: string; error?: string };
-type PreviewProps = { row: Entry; page: number; go: (p: number) => void };
+type PreviewProps = {
+  row: Entry;
+  page: number;
+  go: (p: number) => void;
+  session: string;
+  month: string;
+};
 
-export function Preview({ row, page, go }: PreviewProps) {
+export function Preview({ row, page, go, month, session }: PreviewProps) {
   const [zoom, setZoom] = useState(100);
   const [attempt, retry] = useState(0);
   const [preview, setPreview] = useState<{
@@ -25,12 +31,17 @@ export function Preview({ row, page, go }: PreviewProps) {
   const excel = /\.xlsx$/i.test(row.file);
   const maximum = row.pages || 1;
   const source = row.source;
-  const key = JSON.stringify([source, page, attempt]);
+  const key = JSON.stringify([session, month, source, page, attempt]);
   const pageData = preview?.key === key ? preview.contents : undefined;
   useEffect(() => {
     let active = true;
     box.current?.scrollTo(0, 0);
-    void invoke<PageContents>("lite_preview", { source, page }).then(
+    void invoke<PageContents>("lite_preview", {
+      session,
+      month,
+      source,
+      page,
+    }).then(
       (contents) => {
         if (active) setPreview({ key, contents });
       },
@@ -45,7 +56,7 @@ export function Preview({ row, page, go }: PreviewProps) {
     return () => {
       active = false;
     };
-  }, [source, page, key]);
+  }, [source, page, key, month, session]);
   const word = excel ? "工作表" : "页";
   return (
     <div className="preview">

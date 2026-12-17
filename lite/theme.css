@@ -322,14 +322,17 @@ small {
   text-align: left;
   min-width: 815px;
 }
-.records .account-col {
-  width: 22%;
+.records .bank-col {
+  width: 15%;
 }
-.records .amount-col {
+.records .account-col {
   width: 18%;
 }
+.records .amount-col {
+  width: 15%;
+}
 .records .date-col {
-  width: clamp(134px, 12.8vw, 188px);
+  width: clamp(128px, 11.8vw, 172px);
 }
 .records .state-col {
   width: 106px;
@@ -357,23 +360,23 @@ small {
 .records td:first-child {
   padding-left: 20px;
 }
-.records th:nth-child(2),
+.records th:nth-child(3),
 .amount-cell {
   text-align: right;
 }
-.records th:nth-child(3),
-.date-cell {
-  padding-left: clamp(24px, 2.6vw, 38px);
+.records th:nth-child(4),
+.records td.date-cell {
+  padding-left: clamp(20px, 2.5vw, 38px);
 }
-.records th:nth-child(5),
-.records td:nth-child(5),
 .records th:nth-child(6),
-.records td:nth-child(6) {
+.records td:nth-child(6),
+.records th:nth-child(7),
+.records td:nth-child(7) {
   text-align: center;
   padding-inline: 6px;
 }
-.records th:nth-child(6),
-.records td:nth-child(6) {
+.records th:nth-child(7),
+.records td:nth-child(7) {
   padding-right: 16px;
 }
 .records td {
@@ -393,8 +396,12 @@ small {
   font-family: var(--digits);
 }
 .acct-cell,
+.bank-cell,
 .amount-cell {
   font-weight: 600;
+}
+.amount-cell {
+  overflow-wrap: anywhere;
 }
 .negative {
   color: var(--red);
@@ -600,7 +607,7 @@ small {
     width: 168px;
   }
 }
-@media (max-width: 1080px) {
+@media (max-width: 1130px) {
   :root {
     --gut: 20px;
   }
@@ -620,6 +627,18 @@ small {
   }
   .records .action-col {
     width: 110px;
+  }
+  .records td,
+  .records th {
+    padding-inline: 10px;
+  }
+  .records .account-col {
+    width: 18.5%;
+  }
+  .records .acct-cell,
+  .records .amount-cell,
+  .records .date-cell {
+    font-size: 14px;
   }
 }
 @media (max-width: 840px) {

@@ -50,7 +50,7 @@ struct Manifest {
     name: String,
 }
 
-fn validate_name(name: &str) -> Res<()> {
+pub(crate) fn validate_name(name: &str) -> Res<()> {
     component(name)?;
     if name.trim() != name || name.eq_ignore_ascii_case(META) {
         return Err("项目名称不能包含首尾空格或使用内部保留名称".into());
@@ -58,7 +58,7 @@ fn validate_name(name: &str) -> Res<()> {
     Ok(())
 }
 
-fn outside_existing_project(parent: &Path) -> Res<()> {
+pub(crate) fn outside_existing_project(parent: &Path) -> Res<()> {
     directory(parent)?;
     for p in parent.ancestors() {
         if inspect(&p.join(META))?.is_some() {
@@ -68,7 +68,7 @@ fn outside_existing_project(parent: &Path) -> Res<()> {
     Ok(())
 }
 
-fn acquire(root: &Path) -> Res<File> {
+pub(crate) fn acquire(root: &Path) -> Res<File> {
     let path = resolve(root, LOCK)?;
     let mut opts = OpenOptions::new();
     opts.read(true).write(true).create(true).truncate(false);
@@ -86,7 +86,7 @@ fn acquire(root: &Path) -> Res<File> {
     Ok(f)
 }
 
-fn new_root(parent: &Path, name: &str) -> Res<(PathBuf, File)> {
+pub(crate) fn new_root(parent: &Path, name: &str) -> Res<(PathBuf, File)> {
     validate_name(name)?;
     outside_existing_project(parent)?;
     let root = parent.join(name);
@@ -215,7 +215,7 @@ fn verify(db: &Connection, id: &str) -> Res<()> {
     Ok(())
 }
 
-fn connect(path: &Path, read_only: bool) -> Res<Connection> {
+pub(crate) fn connect(path: &Path, read_only: bool) -> Res<Connection> {
     if !inspect(path)?.is_some_and(|m| m.is_file() && m.len() >= 512) {
         return Err("项目数据库缺失或不完整，请检查项目目录和备份".into());
     }

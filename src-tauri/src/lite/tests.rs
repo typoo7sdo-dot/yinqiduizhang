@@ -2,9 +2,9 @@ use super::*;
 use crate::engine::{self, err, Pages};
 use std::{fs, path::PathBuf};
 
-struct Temp(PathBuf);
+pub(super) struct Temp(pub(super) PathBuf);
 impl Temp {
-    fn new() -> Res<Self> {
+    pub(super) fn new() -> Res<Self> {
         let p = std::env::temp_dir().join(format!(
             "bd-statements-{}-{}",
             std::process::id(),
@@ -89,7 +89,7 @@ fn excel_numeric_identifiers_are_never_silently_accepted() -> Res<()> {
 fn account_memory_uses_the_new_statement_and_survives_restart() -> Res<()> {
     let temp = Temp::new()?;
     let dir = temp.0.join("books");
-    let lib = Library::new(dir.clone())?;
+    let lib = LiteProject::create(&temp.0, "books")?.select("2026-11")?;
     let later = fixture(&temp.0, "first", "000123456789", "1,250.43", "2026-11-30")?;
     let older = fixture(&temp.0, "older", "000123456789", "0.00", "2026-10-31")?;
     let peer = fixture(&temp.0, "another", "000123456799", "-54.12", "2026-10-31")?;
@@ -125,7 +125,8 @@ fn account_memory_uses_the_new_statement_and_survives_restart() -> Res<()> {
         },
     )?;
     assert!(s.rows.is_empty());
-    let lib = Library::new(dir)?;
+    drop(lib);
+    let lib = LiteProject::open(&dir)?.select("2026-10")?;
     lib.read(&older, local)?;
     lib.read(&peer, local)?;
     let t = lib.snapshot()?;
@@ -154,7 +155,7 @@ fn account_memory_uses_the_new_statement_and_survives_restart() -> Res<()> {
         .lines()
         .next()
         .unwrap()
-        .starts_with("账号\t余额\t日期"));
+        .starts_with("开户行\t账号\t余额\t日期"));
     assert!(out.texts[0].contains("00123456789\t0\t2026-10-31"));
     assert!(lib.read(&PathBuf::from(x.path), local)?.added == 0);
     let t = lib.action(
@@ -182,7 +183,7 @@ fn account_memory_uses_the_new_statement_and_survives_restart() -> Res<()> {
 #[test]
 fn no_duplicate_release_until_resolved_and_no_stale_source() -> Res<()> {
     let temp = Temp::new()?;
-    let lib = Library::new(temp.0.join("books"))?;
+    let lib = LiteProject::create(&temp.0, "books")?.select("2026-01")?;
     let path = fixture(&temp.0, "original", "0012345678", "100.25", "2026-01-15")?;
     let other = fixture(&temp.0, "corrected", "0012345678", "200.50", "2026-01-15")?;
     lib.read(&path, local)?;
@@ -222,14 +223,7 @@ fn no_duplicate_release_until_resolved_and_no_stale_source() -> Res<()> {
     let (bytes, excel) = lib.preview(&first.source, 1)?;
     assert!(excel);
     assert_eq!(fs::read(&path).map_err(err)?, bytes);
-    fs::write(
-        lib.root
-            .join("01_对账单原件")
-            .join(&first.source[..20])
-            .join(&first.file),
-        b"changed",
-    )
-    .map_err(err)?;
+    fs::write(lib.input_folder()?.join(&first.file), b"changed").map_err(err)?;
     assert!(lib.preview(&first.source, 1).is_err());
     assert!(lib.export(s.rev, false).is_err());
     assert_eq!(fs::read(&path).map_err(err)?, bytes);
@@ -239,9 +233,9 @@ fn no_duplicate_release_until_resolved_and_no_stale_source() -> Res<()> {
 #[test]
 fn maintenance_changes_mappings_and_preserves_explicit_decisions() -> Res<()> {
     let temp = Temp::new()?;
-    let lib = Library::new(temp.0.join("books"))?;
+    let lib = LiteProject::create(&temp.0, "books")?.select("2026-06")?;
     let s = lib.action(
-        0,
+        lib.snapshot()?.rev,
         Action {
             action: "account".into(),
             account: "00345678".into(),
@@ -285,6 +279,7 @@ fn maintenance_changes_mappings_and_preserves_explicit_decisions() -> Res<()> {
         s.rev,
         Action {
             action: "append".into(),
+            bank: "DEMO".into(),
             id: s.rows[0].id.clone(),
             page: 1,
             account: "00345679".into(),
@@ -299,14 +294,163 @@ fn maintenance_changes_mappings_and_preserves_explicit_decisions() -> Res<()> {
 }
 
 #[test]
+fn independent_projects_lock_relocate_and_reject_a_wrong_database() -> Res<()> {
+    let temp = Temp::new()?;
+    let a = LiteProject::create(&temp.0, "项目甲")?;
+    assert!(a.months()?.is_empty());
+    assert!(LiteProject::open(&a.root).is_err());
+    assert!(crate::project::open(&a.root).is_err());
+    assert!(LiteProject::create(&a.root, "嵌套").is_err());
+    let full = crate::project::create(&temp.0, "完整版")?;
+    let full_root = full.root.clone();
+    drop(full);
+    assert!(LiteProject::open(&full_root).is_err());
+    let lib = a.select("2026-12")?;
+    let source = fixture(&temp.0, "example", "0001234567", "0.00", "2026-12-31")?;
+    let relative = std::path::Path::new("公司甲/支行乙");
+    lib.import(&source, relative, false, local)?;
+    let s = lib.snapshot()?;
+    let input = lib.input_folder()?;
+    assert_eq!(
+        fs::read(&source).map_err(err)?,
+        fs::read(input.join(relative).join("example.xlsx")).map_err(err)?
+    );
+    let s = lib.action(
+        s.rev,
+        Action {
+            action: "review".into(),
+            id: s.rows[0].id.clone(),
+            bank: "银行甲".into(),
+            account: "0007654321".into(),
+            balance: "0.00".into(),
+            date: "2026-12-31".into(),
+            currency: "USD".into(),
+            remember: true,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(s.rules.len(), 1);
+    let export = lib.export(s.rev, false)?;
+    assert!(export.path.ends_with("对账单提取_2026年12月.xlsx"));
+    assert!(lib.export(s.rev, false)?.path.ends_with("_V2.xlsx"));
+    assert!(lib.export(s.rev, false)?.path.ends_with("_V3.xlsx"));
+    let backup = a.backup()?;
+    let copy = crate::project::connect(&backup, true)?;
+    assert_eq!(
+        copy.query_row("SELECT count(*) FROM lite_source", [], |r| r
+            .get::<_, i64>(0))
+            .map_err(err)?,
+        1
+    );
+    drop(copy);
+    let other = LiteProject::create(&temp.0, "项目乙")?;
+    let peer = other.select("2026-12")?;
+    peer.read(&source, local)?;
+    let b = peer.snapshot()?;
+    assert!(b.accounts.is_empty() && b.rules.is_empty() && !b.allow_missing_bank);
+    assert_eq!(b.rows[0].account, "0001234567");
+    let next = a.select("2027-01")?;
+    assert!(lib.snapshot().is_err());
+    let jan = fixture(&temp.0, "jan", "0001234567", "82.43", "2027-01-31")?;
+    next.read(&jan, local)?;
+    let r = next.snapshot()?;
+    assert_eq!(
+        (&r.rows[0].bank, &r.rows[0].account),
+        (&s.rows[0].bank, &s.rows[0].account)
+    );
+    assert_eq!(r.rows[0].balance, "82.43");
+    let root = a.root.clone();
+    drop((lib, next, a));
+    let moved = temp.0.join("已搬迁");
+    fs::rename(&root, &moved).map_err(err)?;
+    let reopened = LiteProject::open(&moved)?;
+    assert_eq!(reopened.last()?, "2027-01");
+    let dec = reopened.select("2026-12")?;
+    assert_eq!(dec.snapshot()?.rows, s.rows);
+    assert_eq!(
+        dec.preview(&s.rows[0].source, 1)?.0,
+        fs::read(source).map_err(err)?
+    );
+    assert!(dec
+        .export_folder()?
+        .join("对账单提取_2026年12月_V3.xlsx")
+        .exists());
+    drop((dec, reopened));
+    fs::copy(
+        other.root.join(".bankdesk/lite.db"),
+        moved.join(".bankdesk/lite.db"),
+    )
+    .map_err(err)?;
+    assert!(LiteProject::open(&moved).is_err());
+    Ok(())
+}
+
+#[test]
+fn scan_only_new_originals_move_month_and_skip_retained_files() -> Res<()> {
+    let temp = Temp::new()?;
+    let a = LiteProject::create(&temp.0, "资料")?;
+    assert!(a.select("2026-15").is_err());
+    let nov = a.select("2026-11")?;
+    let x = fixture(&temp.0, "month", "0001234567", "70.35", "2026-10-31")?;
+    let dir = crate::project::subdir(&nov.input_folder()?, "公司")?;
+    let orig = dir.join("测试.xlsx");
+    fs::copy(&x, &orig).map_err(err)?;
+    fs::copy(&x, nov.export_folder()?.join("干扰.xlsx")).map_err(err)?;
+    fs::copy(&x, dir.join("~$打开中.xlsx")).map_err(err)?;
+    fs::copy(&x, dir.join("余额调节表.xlsx")).map_err(err)?;
+    assert_eq!(nov.scan()?, vec![orig.clone()]);
+    assert_eq!(
+        nov.import(&orig, std::path::Path::new(""), true, local)?
+            .added,
+        1
+    );
+    assert!(nov.scan()?.is_empty());
+    let s = nov.snapshot()?;
+    assert_eq!(s.rows[0].status, "pending");
+    assert!(nov.export(s.rev, true).is_err());
+    let mv = || Action {
+        action: "move".into(),
+        source: s.rows[0].source.clone(),
+        month: "2026-10".into(),
+        ..Default::default()
+    };
+    assert!(nov.action(s.rev, mv()).is_err());
+    a.select("2026-10")?;
+    let nov = a.select("2026-11")?;
+    assert!(nov.action(s.rev, mv()).is_err());
+    let empty = nov.action(nov.snapshot()?.rev, mv())?;
+    assert!(empty.rows.is_empty() && nov.scan()?.is_empty() && orig.exists());
+    let oct = a.select("2026-10")?;
+    assert!(oct.scan()?.is_empty());
+    let s = oct.snapshot()?;
+    assert_eq!(s.rows[0].status, "auto");
+    assert!(oct.input_folder()?.join("公司/测试.xlsx").is_file());
+    assert!(oct.export(s.rev, false).is_ok());
+    let empty = oct.action(
+        s.rev,
+        Action {
+            action: "clear".into(),
+            ..Default::default()
+        },
+    )?;
+    assert!(empty.rows.is_empty() && oct.scan()?.is_empty());
+    assert_eq!(oct.read(&x, local)?.added, 1);
+    let changed = fixture(&temp.0, "month", "0001234567", "30.36", "2026-10-31")?;
+    assert_eq!(oct.read(&changed, local)?.added, 1);
+    assert!(oct.input_folder()?.join("month_V2.xlsx").is_file());
+    assert!(oct.snapshot()?.rows.iter().all(|r| !r.conflict.is_empty()));
+    Ok(())
+}
+
+#[test]
 #[ignore = "Set BANKDESK_LITE_SAMPLE to the private folder of 31 bank originals"]
 fn local_statements_only() -> Res<()> {
     let source =
         PathBuf::from(std::env::var_os("BANKDESK_LITE_SAMPLE").ok_or("未设置本地样本目录")?);
     let resources = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../resources");
     let scratch = Temp::new()?;
-    let lib = Library::new(scratch.0.join("test"))?;
-    let paths = selected_files(&[source], &lib.root)?;
+    let lib = LiteProject::create(&scratch.0, "test")?.select("2026-11")?;
+    let paths = selected_files(&[source], &lib.project.root)?;
     assert_eq!(paths.len(), 31);
     let mut pages = 0;
     for p in &paths {
@@ -324,7 +468,7 @@ fn local_statements_only() -> Res<()> {
         .filter(|r| r.status == "auto" && r.conflict.is_empty())
         .count();
     assert!(auto > 0);
-    let mut fields = [0; 3];
+    let mut fields = [0; 4];
     let mut reasons = std::collections::BTreeMap::<_, usize>::new();
     for row in &s.rows {
         for message in &row.issues {
@@ -350,7 +494,10 @@ fn local_statements_only() -> Res<()> {
             .unwrap_or("其他");
             *reasons.entry(class).or_default() += 1;
         }
-        for (i, v) in [&row.account, &row.balance, &row.date].iter().enumerate() {
+        for (i, v) in [&row.bank, &row.account, &row.balance, &row.date]
+            .iter()
+            .enumerate()
+        {
             if !v.is_empty() {
                 fields[i] += 1
             }
@@ -358,6 +505,7 @@ fn local_statements_only() -> Res<()> {
         if row.status == "auto" {
             assert!(
                 row.issues.is_empty()
+                    && !row.bank.is_empty()
                     && date(&row.date).is_ok()
                     && balance(&row.balance).is_ok()
                     && account_no(&row.account).is_ok()
@@ -373,7 +521,9 @@ fn local_statements_only() -> Res<()> {
             0
         )
     }
-    let s2 = Library::new(lib.root.clone())?.snapshot()?;
+    let dir = lib.project.root.clone();
+    drop(lib);
+    let s2 = LiteProject::open(&dir)?.select("2026-11")?.snapshot()?;
     assert_eq!(s2.rows, s.rows);
     eprintln!("Review categories (may overlap): {reasons:?}");
     eprintln!("Lite verification: {} files, {pages} pages, {} rows, nonempty fields {fields:?}, {auto} ready and exported. Repeat scan and restart verified.",paths.len(),s.rows.len());

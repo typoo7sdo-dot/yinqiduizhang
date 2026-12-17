@@ -16,6 +16,12 @@
 | 对账、复核与记忆 | `model.rs` 定义记录及状态，`matching/` 核对来源与余额。长短号看 `pairing.rs`，手工匹配看 `manual.rs`，跨月身份看 `memory/`，多户合计看 `combined/`。 |
 | 月结、跟踪与导出 | `workspace.rs` 生成月度快照。对照 `scope/`、`monthly.rs`、`tracking.rs` 检查范围、月结和未达。两类工作簿由 `export.rs`、`report.rs` 生成，`workspace/output.rs` 负责写入。 |
 
+## 对账单助手轻量版
+
+轻量版用独立的 `lite/` 前端、`desktop/lite_app.rs` 命令入口及 `lite.rs`、`lite/` 业务模块。项目与月份、导入与导出、旧版只读迁移分别见 `lite/project.rs`、`lite/store.rs` 和 `lite/legacy.rs`。使用轻量版项目清单及数据库，保持账号和规则按项目共享、原件与复核按月隔离。轻量版只扫描当月银行对账单，导出单表「开户行、账号、余额、日期」四列。下文的对账任务、双表提取与版本同步约定适用于完整版。
+
+轻量版版本号与打包配置在 `src-tauri/tauri.lite.conf.json`。调试用 `npm run dev:lite`，打包用 `npm run dist:lite -- --installer`，输出在 `.build/lite-portable` 和 `.build/lite-target`。验证命令见 [README](README.md)。共用模块变更需同时回归完整版，迁移实测仅对经授权的旧版目录副本设置 `BANKDESK_LITE_LEGACY`。
+
 ## 修改时要守住的边界
 
 - **项目隔离**　使用现有 `api` 传递项目会话，用 `revision(task)` 传递任务 `id`、`updated`。Rust 重新检查会话、任务版本及必要的原件指纹。月度操作可沿 `desktop/incoming.rs::monthly_action` → `monthly::apply` 查看校验与事务。界面筛选与显示的合计不参与正式结论。

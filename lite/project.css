@@ -1,0 +1,250 @@
+/* The project picker and the active statement share a single window. */
+.start-wrap {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  overflow: auto;
+  padding-block: 32px 48px;
+}
+.start {
+  width: min(100%, 944px);
+  display: grid;
+  align-items: center;
+  gap: 48px;
+}
+.start.with-history {
+  grid-template-columns: 1fr 1fr;
+}
+.start-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.start-actions .statement-art {
+  width: clamp(184px, 28vh, 240px);
+}
+.start-actions h1 {
+  font-size: 28px;
+}
+.start-actions p {
+  margin-block: 12px 28px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.start-actions .actions {
+  gap: 12px;
+}
+.start-actions .actions .ant-btn {
+  min-width: 144px;
+}
+.start-actions .ant-btn-link {
+  margin-top: 14px;
+}
+.history {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.history h2 {
+  margin: 0 0 10px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
+.recent-list {
+  max-height: min(55vh, 400px);
+  overflow: auto;
+}
+.recent-row {
+  text-align: left;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  border-radius: 6px;
+  padding: 12px 8px;
+}
+.recent-row svg,
+.learn-hint button {
+  color: var(--green);
+}
+.recent-row small {
+  margin-top: 4px;
+}
+.recent-row:hover {
+  background: var(--paper);
+}
+.project-bar {
+  padding-left: 24px;
+  margin-left: 16px;
+  border-left: 1px solid var(--line);
+  margin-right: auto;
+  min-width: 0;
+}
+.project-toggle,
+.month-toggle {
+  border-radius: 6px;
+  min-height: 36px;
+  padding-inline: 12px;
+  font-weight: 600;
+}
+.project-toggle {
+  min-width: 0;
+  max-width: 23vw;
+}
+.month-toggle {
+  background: var(--paper);
+  color: var(--green);
+  white-space: nowrap;
+}
+.project-toggle:not(:disabled):hover,
+.month-toggle:not(:disabled):hover {
+  background: var(--tint);
+}
+.project-tools,
+.brand {
+  flex: none;
+}
+.ant-dropdown .months-list.ant-dropdown-menu {
+  max-height: min(420px, 70vh);
+  overflow: auto;
+}
+.field-head {
+  display: block;
+  margin-block: 18px 8px;
+  font-weight: 500;
+}
+.migration-list {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-height: min(38vh, 420px);
+  overflow: auto;
+}
+.migration-list table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.migration-list th,
+.migration-list td {
+  padding: 8px 12px;
+  text-align: left;
+}
+.migration-list th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--paper);
+}
+.migration-list td {
+  border-top: 1px solid var(--line);
+}
+.migration-list tr > :nth-child(2) {
+  text-align: center;
+  width: 12%;
+}
+.migration-list tr > :last-child {
+  width: 164px;
+}
+.migration-list input {
+  padding: 4px 8px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  width: 140px;
+}
+.migration-list input:invalid {
+  border-color: var(--warn);
+  background: var(--notice);
+}
+.migration-list input:focus-visible {
+  outline: 2px solid var(--green);
+}
+.month-totals {
+  max-height: 8vh;
+  overflow: auto;
+  color: var(--green);
+  font-size: 13px;
+  margin-top: 12px;
+}
+.ant-select.move-month {
+  width: 100%;
+  margin-block: 4px;
+}
+.preference {
+  padding-top: 18px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.learn-hint button:hover {
+  text-decoration: underline;
+}
+.learn-hint button {
+  padding-right: 12px;
+  border-right: 1px solid var(--line);
+}
+.review-body .attention .ant-checkbox-wrapper {
+  margin-top: 6px;
+}
+@media (max-width: 1130px) {
+  .project-bar {
+    padding-left: 12px;
+    margin-left: 8px;
+  }
+  .project-toggle,
+  .month-toggle {
+    padding-inline: 8px;
+  }
+  .project-tools {
+    gap: 4px;
+  }
+}
+@media (max-width: 920px) {
+  .top {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 10px;
+  }
+  .project-bar {
+    padding: 0;
+    margin: 0;
+    border: 0;
+  }
+  .start.with-history {
+    grid-template-columns: 1fr;
+    max-width: 480px;
+  }
+  .start {
+    gap: 24px;
+  }
+  .learn-hint {
+    flex-direction: column;
+  }
+  .project-toggle {
+    max-width: 45vw;
+  }
+}
+@media (max-width: 600px) {
+  .grid-foot {
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+  .grid-foot .actions {
+    gap: 0;
+  }
+  .start-actions .actions .ant-btn {
+    min-width: 120px;
+  }
+  .start-actions .actions {
+    justify-content: center;
+  }
+}

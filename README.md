@@ -6,11 +6,13 @@
 
 [技术文档](docs/技术文档.md) · [系统架构图](docs/系统架构图.svg) · [数据与接口参考](docs/数据与接口参考.md) · [AGENTS.md](AGENTS.md)
 
-## 对账单助手 · 轻量版 0.1.0
+## 对账单助手 · 轻量版 0.2.0
 
-单独启动，只处理银行对账单，输出「账号、余额、日期」三列。支持账号簿、版式与账号对应关系、扫描件复核和批量导入。与完整版使用不同的应用标识、工作目录和命令入口。详见[轻量版使用说明](docs/轻量版使用说明.md)。
+轻量版单独启动，只处理银行对账单。新建或打开轻量版项目，选择月份后批量导入 PDF、扫描件或 XLSX，也可将文件放在当月「01_银行对账单」后扫描新增。账号簿和格式记忆在项目内跨月复用。Excel 仅一张工作表，按「开户行、账号、余额、日期」四列保存到当月「02_导出结果」。
 
-Windows 下运行 `npm run dev:lite` 调试，`npm run dist:lite` 生成免安装版，额外传入 `-- --installer` 可生成 NSIS 离线安装包。轻量版构建使用独立的 `.build/lite-target`，界面位于 `lite/`，Rust 核心位于 `src-tauri/src/lite/`。运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --features lite lite::` 验证提取、记忆和导出。界面测试运行 `npm run build:lite` 后再运行 `node scripts/lite-smoke.mjs`。
+**从 0.1.0 升级**　关闭旧版，在轻量版首页选择「迁移旧版资料」，核对月份后复制到新项目。旧版资料留在原处。轻量版与完整版分别管理项目，数据库不能互换。详见[轻量版使用说明](docs/轻量版使用说明.md)。
+
+Windows 下使用 `npm run dev:lite` 调试，`npm run dist:lite` 生成免安装版，`npm run dist:lite -- --installer` 同时生成 NSIS 离线安装包。运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --features lite lite::` 验证业务逻辑，界面测试先运行 `npm run build:lite`，再运行 `node scripts/lite-smoke.mjs`。
 
 ## Windows 离线使用
 

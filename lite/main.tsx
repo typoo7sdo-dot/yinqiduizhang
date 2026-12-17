@@ -2,8 +2,10 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App, Button, ConfigProvider, Skeleton } from "antd";
 import zhCN from "antd/locale/zh_CN";
-import { BookUser, FolderOpen, RefreshCw, ShieldCheck } from "lucide-react";
-import { Mark } from "./brand";
+import { ShieldCheck } from "lucide-react";
+import { Mark, StatementArt } from "./brand";
+import { ProjectHome } from "./project-home";
+import { ProjectBar, MonthMenu } from "./project-bar";
 import { Accounts } from "./accounts";
 import { Empty, Ledger, type OpenRecord } from "./ledger";
 import { Review } from "./review";
@@ -11,10 +13,11 @@ import { Notices } from "./notices";
 import { useDesk } from "./use-desk";
 import "./theme.css";
 import "./review.css";
+import "./project.css";
 
 function Office() {
   const desk = useDesk();
-  const { data, busy, error } = desk;
+  const { data, busy, error, home, project } = desk;
   const [manage, showAccounts] = useState(false);
   const [selection, select] = useState<{ id: string; append: boolean }>();
   const row = selection && data?.rows.find((r) => r.id === selection.id);
@@ -27,51 +30,40 @@ function Office() {
             <Mark />
             对账单助手 <span>轻量版</span>
           </div>
-          <div className="actions">
-            <Button
-              icon={<BookUser size={17} />}
-              disabled={!data || !!busy}
-              onClick={() => showAccounts(true)}
-            >
-              账号管理
-            </Button>
-            <Button
-              type="text"
-              icon={<FolderOpen size={17} />}
-              disabled={!data || !!busy}
-              title={data?.root}
-              onClick={() => desk.open("root")}
-            >
-              工作目录
-            </Button>
-            <Button
-              type="text"
-              icon={<RefreshCw size={16} />}
-              disabled={!!busy}
-              title="刷新记录"
-              aria-label="刷新记录"
-              onClick={desk.reload}
+          {project && (
+            <ProjectBar
+              key={project.session}
+              desk={desk}
+              project={project}
+              manage={() => showAccounts(true)}
             />
-          </div>
+          )}
         </div>
       </header>
       <main className="width">
-        {!data ? (
-          error ? (
-            <div role="alert" className="empty">
-              <h1>无法载入对账单</h1>
-              <p className="break">{error}</p>
-              <Button onClick={desk.reload} type="primary" loading={!!busy}>
-                重新载入
-              </Button>
-            </div>
-          ) : (
-            <div aria-label="正在载入" aria-busy="true" className="skeleton">
-              <Skeleton active paragraph={{ rows: 6 }} />
-            </div>
-          )
+        {error ? (
+          <div role="alert" className="empty">
+            <h1>无法载入对账单</h1>
+            <p className="break">{error}</p>
+            <Button onClick={desk.reload} type="primary" loading={!!busy}>
+              重新载入
+            </Button>
+          </div>
+        ) : home && !project ? (
+          <ProjectHome home={home} desk={desk} />
+        ) : project && !project.last ? (
+          <section className="empty">
+            <StatementArt />
+            <h1>创建第一个月份</h1>
+            <p>选择对账单所属月份，开始导入本月资料。</p>
+            <MonthMenu project={project} desk={desk} />
+          </section>
+        ) : !data ? (
+          <div aria-label="正在载入" aria-busy="true" className="skeleton">
+            <Skeleton active paragraph={{ rows: 6 }} />
+          </div>
         ) : data.rows.length ? (
-          <Ledger data={data} desk={desk} open={open} />
+          <Ledger key={data.month} data={data} desk={desk} open={open} />
         ) : (
           <Empty desk={desk} />
         )}
@@ -80,13 +72,13 @@ function Office() {
         <span className="line">
           <ShieldCheck size={15} />
           本机离线
-          {data && (
-            <span className="work-path truncate" title={data.root}>
-              {data.root}
+          {project && (
+            <span className="work-path truncate" title={project.root}>
+              {project.root}
             </span>
           )}
         </span>
-        <span role="status">{busy || "v0.1.0"}</span>
+        <span role="status">{busy || "v0.2.0"}</span>
       </footer>
       {data && manage && (
         <Accounts desk={desk} data={data} close={() => showAccounts(false)} />
