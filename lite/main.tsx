@@ -78,7 +78,7 @@ function Office() {
             </span>
           )}
         </span>
-        <span role="status">{busy || "v0.2.0"}</span>
+        <span role="status">{busy || "v0.2.1"}</span>
       </footer>
       {data && manage && (
         <Accounts desk={desk} data={data} close={() => showAccounts(false)} />

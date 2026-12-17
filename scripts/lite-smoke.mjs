@@ -70,23 +70,6 @@ function syntheticDesk() {
   const home = {
     recent: [examplePath, "E:\\对账项目\\海外结算", "E:\\对账项目\\采购中心"],
     active: null,
-    legacy: true,
-  };
-  const legacy = {
-    token: "migration",
-    files: [
-      {
-        source: "legacy-1",
-        file: "企业对账单（示例）.pdf",
-        rows: 3,
-        month: "2026-11",
-      },
-      { source: "legacy-2", file: "银行流水（示例）.xlsx", rows: 1, month: "" },
-    ],
-    accounts: 3,
-    rules: 1,
-    exports: 1,
-    extra: 2,
   };
   let session = 0;
   function open(name) {
@@ -262,15 +245,6 @@ function syntheticDesk() {
   function invoke(cmd, args = {}) {
     calls.push({ cmd, ...args });
     if (cmd === "lite_home") return home;
-    if (cmd === "lite_legacy") return legacy;
-    if (cmd === "lite_migrate") {
-      assert.equal(args.token, "migration");
-      assert.deepEqual(args.months, {
-        "legacy-1": "2026-11",
-        "legacy-2": "2026-10",
-      });
-      return open(args.name);
-    }
     if (cmd === "lite_project") {
       assert.equal(args.session, null);
       if (args.mode === "open") return null; // cancelled
@@ -333,7 +307,7 @@ function syntheticDesk() {
     }
     throw Error("Unexpected IPC command " + cmd);
   }
-  return { invoke, calls, state };
+  return { invoke, calls, state, home };
 }
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -352,7 +326,7 @@ try {
       return route.abort();
     await route.fulfill({ path: ".build/lite-dist/" + file });
   });
-  const { invoke, calls, state } = syntheticDesk();
+  const { invoke, calls, state, home } = syntheticDesk();
   await page.exposeFunction("mockLite", (...args) => {
     try {
       return invoke(...args);
@@ -412,20 +386,22 @@ try {
     await button("打开项目").waitFor();
   };
   await button("新建项目").waitFor();
+  await page.getByText("v0.2.1", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button").count(), 2 + home.recent.length);
+  assert.deepEqual(calls.map(({ cmd }) => cmd), ["lite_home"]);
   await capture("home");
   await click("打开项目"); // cancel the native dialog
   await click(/^管理中心/);
   await closeProject();
-  await click("迁移旧版资料");
-  const copy = button("选择位置并复制", dialog);
-  await copy.waitFor();
-  assert(await copy.isDisabled());
-  await field("银行流水（示例）.xlsx 归档月份", dialog).fill("2026-10");
-  await capture("migrate");
-  await click("选择位置并复制", dialog);
-  await noDialog();
-  await closeProject();
+  home.recent = [];
+  await page.reload();
+  await button("新建项目").waitFor();
+  await button("打开项目").waitFor();
+  assert.equal(await page.getByRole("button").count(), 2);
+  assert.equal(await page.getByText("最近项目").count(), 0);
+  await capture("first-run");
   await click("新建项目");
+  assert(await button("选择位置并创建", dialog).isDisabled());
   await field("项目名称", dialog).fill("西非大区");
   await click("选择位置并创建", dialog);
   await noDialog();

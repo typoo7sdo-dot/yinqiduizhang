@@ -13,7 +13,7 @@ use std::{
 };
 
 const INPUT: &str = "01_对账单原件";
-use super::project::{OLD_DB as DATABASE, OUTPUT};
+use super::project::OUTPUT;
 
 #[derive(Serialize)]
 pub(crate) struct ReadResult {
@@ -74,8 +74,7 @@ pub(crate) fn selected_files(roots: &[PathBuf], library: &Path) -> Res<Vec<PathB
                 !e.file_type().is_symlink()
                     && !blocked(&e.file_name().to_string_lossy())
                     && !(e.file_type().is_dir()
-                        && (path.join(DATABASE).is_file()
-                            || path == library
+                        && (path == library
                             || path.join(".bankdesk").exists()
                             || matches!(e.file_name().to_str(), Some(INPUT | OUTPUT))))
             })

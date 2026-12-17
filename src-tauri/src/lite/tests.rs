@@ -294,6 +294,33 @@ fn maintenance_changes_mappings_and_preserves_explicit_decisions() -> Res<()> {
 }
 
 #[test]
+fn existing_lite_project_opens_without_touching_other_files() -> Res<()> {
+    let temp = Temp::new()?;
+    let a = LiteProject::create(&temp.0, "已有项目")?;
+    let lib = a.select("2026-10")?;
+    let source = fixture(&temp.0, "demo", "001234567", "102.01", "2026-10-31")?;
+    lib.read(&source, local)?;
+    let expected = lib.snapshot()?;
+    let archive = a.root.join("旧版资料归档");
+    fs::create_dir(&archive).map_err(err)?;
+    let historical = archive.join("保留原件.xlsx");
+    fs::copy(&source, &historical).map_err(err)?;
+    let root = a.root.clone();
+    drop((lib, a));
+    let reopened = LiteProject::open(&root)?;
+    let lib = reopened.current("2026-10")?;
+    let current = lib.snapshot()?;
+    assert_eq!(current.rev, expected.rev);
+    assert_eq!(current.rows, expected.rows);
+    assert!(lib.scan()?.is_empty());
+    assert_eq!(
+        fs::read(historical).map_err(err)?,
+        fs::read(source).map_err(err)?
+    );
+    Ok(())
+}
+
+#[test]
 fn independent_projects_lock_relocate_and_reject_a_wrong_database() -> Res<()> {
     let temp = Temp::new()?;
     let a = LiteProject::create(&temp.0, "项目甲")?;

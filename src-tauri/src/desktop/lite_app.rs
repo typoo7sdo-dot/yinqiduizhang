@@ -66,9 +66,6 @@ impl Desk {
     }
 }
 
-fn old(app: &AppHandle) -> Res<PathBuf> {
-    Ok(app.path().document_dir().map_err(err)?.join("对账单助手"))
-}
 fn recent(app: &AppHandle) -> Res<PathBuf> {
     Ok(app
         .path()
@@ -102,9 +99,8 @@ async fn lite_home(app: AppHandle) -> Res<Value> {
     job(move || {
         with_desk(&app, |desk| {
             let recent = projects::recent(&recent(&app)?);
-            let legacy = old(&app).is_ok_and(|p| p.join("对账单数据.sqlite").is_file());
             let active = desk.active.as_ref().map(Active::info).transpose()?;
-            Ok(json!({"recent":recent,"legacy":legacy,"active":active}))
+            Ok(json!({"recent":recent,"active":active}))
         })
     })
     .await
@@ -181,34 +177,6 @@ async fn lite_backup(app: AppHandle, session: String) -> Res<String> {
                 .backup()?
                 .display()
                 .to_string())
-        })
-    })
-    .await
-}
-#[tauri::command]
-async fn lite_legacy(app: AppHandle) -> Res<lite::legacy::Preview> {
-    job(move || lite::legacy::preview(&old(&app)?)).await
-}
-#[tauri::command]
-async fn lite_migrate(
-    app: AppHandle,
-    token: String,
-    name: String,
-    months: HashMap<String, String>,
-) -> Res<Option<Value>> {
-    job(move || {
-        let Some(parent) = rfd::FileDialog::new()
-            .set_title("选择迁移后新项目的上级目录")
-            .pick_folder()
-        else {
-            return Ok(None);
-        };
-        with_desk(&app, |desk| {
-            if desk.active.is_some() {
-                return Err("迁移前请先关闭当前项目".into());
-            }
-            let project = lite::legacy::migrate(&old(&app)?, &parent, &name, &token, months)?;
-            desk.install(project, &app).map(Some)
         })
     })
     .await
@@ -384,8 +352,6 @@ pub fn run() {
             lite_close,
             lite_month,
             lite_backup,
-            lite_legacy,
-            lite_migrate,
             lite_snapshot,
             lite_pick,
             lite_read,

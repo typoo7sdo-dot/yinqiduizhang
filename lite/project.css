@@ -38,9 +38,6 @@
 .start-actions .actions .ant-btn {
   min-width: 144px;
 }
-.start-actions .ant-btn-link {
-  margin-top: 14px;
-}
 .history {
   display: flex;
   flex-direction: column;
@@ -119,62 +116,6 @@
   display: block;
   margin-block: 18px 8px;
   font-weight: 500;
-}
-.migration-list {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  max-height: min(38vh, 420px);
-  overflow: auto;
-}
-.migration-list table {
-  width: 100%;
-  border-spacing: 0;
-  font-size: 13px;
-}
-.migration-list th,
-.migration-list td {
-  padding: 8px 12px;
-  text-align: left;
-}
-.migration-list th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  white-space: nowrap;
-  font-weight: 500;
-  color: var(--muted);
-  background: var(--paper);
-}
-.migration-list td {
-  border-top: 1px solid var(--line);
-}
-.migration-list tr > :nth-child(2) {
-  text-align: center;
-  width: 12%;
-}
-.migration-list tr > :last-child {
-  width: 164px;
-}
-.migration-list input {
-  padding: 4px 8px;
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  width: 140px;
-}
-.migration-list input:invalid {
-  border-color: var(--warn);
-  background: var(--notice);
-}
-.migration-list input:focus-visible {
-  outline: 2px solid var(--green);
-}
-.month-totals {
-  max-height: 8vh;
-  overflow: auto;
-  color: var(--green);
-  font-size: 13px;
-  margin-top: 12px;
 }
 .ant-select.move-month {
   width: 100%;

@@ -88,21 +88,12 @@ export type Project = {
 };
 export type Home = {
   recent: string[];
-  legacy: boolean;
   active: Project | null;
 };
 export type NewProject =
   | { mode: "create"; name: string }
   | { mode: "recent"; path: string }
   | { mode: "open" };
-export type Legacy = {
-  token: string;
-  files: { source: string; file: string; month: string; rows: number }[];
-  accounts: number;
-  rules: number;
-  exports: number;
-  extra: number;
-};
 export const monthLabel = (month: string) =>
   month ? month.slice(0, 4) + "年" + Number(month.slice(5)) + "月" : "";
 export type PickMode = "files" | "folder" | "scan";

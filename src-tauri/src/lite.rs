@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 mod bank_tests;
 mod infer;
-pub(crate) mod legacy;
 mod output;
 mod project;
 mod store;

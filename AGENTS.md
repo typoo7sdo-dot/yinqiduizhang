@@ -18,9 +18,9 @@
 
 ## 对账单助手轻量版
 
-轻量版用独立的 `lite/` 前端、`desktop/lite_app.rs` 命令入口及 `lite.rs`、`lite/` 业务模块。项目与月份、导入与导出、旧版只读迁移分别见 `lite/project.rs`、`lite/store.rs` 和 `lite/legacy.rs`。使用轻量版项目清单及数据库，保持账号和规则按项目共享、原件与复核按月隔离。轻量版只扫描当月银行对账单，导出单表「开户行、账号、余额、日期」四列。下文的对账任务、双表提取与版本同步约定适用于完整版。
+修改轻量版前阅读 [轻量版维护指南](lite/AGENTS.md)。该指南也适用于 `src-tauri/src/lite.rs`、`src-tauri/src/lite/`、`src-tauri/src/desktop/lite_app.rs` 及轻量版脚本。可对照 [技术文档](docs/轻量版技术文档.md) 和 [技术架构图](docs/轻量版技术架构图.svg) 查找调用链。下文的对账任务、双表提取与版本同步约定适用于完整版。
 
-轻量版版本号与打包配置在 `src-tauri/tauri.lite.conf.json`。调试用 `npm run dev:lite`，打包用 `npm run dist:lite -- --installer`，输出在 `.build/lite-portable` 和 `.build/lite-target`。验证命令见 [README](README.md)。共用模块变更需同时回归完整版，迁移实测仅对经授权的旧版目录副本设置 `BANKDESK_LITE_LEGACY`。
+轻量版使用独立项目清单与数据库。账号和规则由项目内各月共享，原件与复核记录按月隔离。导出单表「开户行、账号、余额、日期」四列。修改共用模块时同时验证完整版。
 
 ## 修改时要守住的边界
 

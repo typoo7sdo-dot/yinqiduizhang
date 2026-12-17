@@ -7,7 +7,6 @@ import {
   summary,
   type Change,
   type Home,
-  type Legacy,
   type NewProject,
   type Project,
   type ExportResult,
@@ -110,24 +109,6 @@ export function useDesk() {
           month,
         }),
       );
-    });
-  const prepare = () =>
-    run("正在读取旧版资料", () => invoke<Legacy>("lite_legacy"));
-  const migrate = (
-    token: string,
-    name: string,
-    months: Record<string, string>,
-  ) =>
-    run("正在迁移资料", async () => {
-      const done = await switchTo(
-        await invoke<Project | null>("lite_migrate", {
-          token,
-          name,
-          months,
-        }),
-      );
-      if (done) void message.success("已复制到新项目，旧版资料完整保留");
-      return done;
     });
   const backup = () =>
     run("正在备份", async () => {
@@ -265,8 +246,6 @@ export function useDesk() {
     openProject,
     closeProject,
     chooseMonth,
-    prepare,
-    migrate,
     backup,
     data,
     error,
