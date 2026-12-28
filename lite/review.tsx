@@ -1,14 +1,22 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { App, Button, Checkbox, Input, Modal, Select } from "antd";
-import { AlertCircle, ArrowRight, CircleMinus, RotateCcw } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CircleMinus,
+  RotateCcw,
+  ScanText,
+} from "lucide-react";
 import {
   type Account,
   type EditFields,
+  type FieldLabels,
   type Entry,
   type Snapshot,
   readAmount,
   balanceText,
   hintText,
+  labelNames,
   labelPage,
   monthLabel,
   status,
@@ -35,6 +43,7 @@ function searchLabel(a: Account) {
     a.short_name,
     a.company || "待补单位",
     a.note,
+    ...(a.aliases || []),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -93,15 +102,38 @@ export function Review({ data, desk, row, append, close, next }: Props) {
   const canRemember =
     !selected?.closed && !!draft.bank.trim() && !!draft.currency.trim();
   const [remember, setRemember] = useState(originalRemember);
+  const [labels, setLabels] = useState<FieldLabels>({});
+  const [learn, setLearn] = useState(false);
+  const [target, selectTarget] = useState<keyof EditFields>("balance");
+  const [applySimilar, setApplySimilar] = useState(false);
+  const layoutEditor = useRef<HTMLDivElement>(null);
+  const selectedLabels = Object.fromEntries(
+    Object.entries(labels)
+      .map(([field, value]) => [field, value.trim()])
+      .filter(([, value]) => value),
+  ) as FieldLabels;
+  const labelCount = Object.keys(selectedLabels).length;
+  const mappingActive =
+    canRemember && remember && learn && row.learnable !== false;
+  const history = row.status === "history";
   const crossed = !!draft.date && draft.date.slice(0, 7) !== data.month;
+  const [y, m, d] = draft.date.split("-").map(Number);
+  const earlyEnd =
+    !crossed && !!draft.date && d !== new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const [confirmedEnd, confirmEnd] = useState(
+    !append && row.end_confirmed ? row.date : "",
+  );
   const [confirmedDate, confirmDate] = useState(
     !append && row.confirmed_month === data.month ? row.date : "",
   );
   const confirmPeriod = crossed && confirmedDate === draft.date;
+  const needsConfirmation =
+    (crossed && !confirmPeriod) || (earlyEnd && confirmedEnd !== draft.date);
   const edited =
     JSON.stringify(draft) !== JSON.stringify(initial) ||
     accountId !== initialId ||
-    remember !== originalRemember;
+    remember !== originalRemember ||
+    (learn && labelCount > 0);
   const excluded = row.status === "excluded";
   const busy = !!desk.busy;
   const action = useRecordAction(desk, data);
@@ -109,13 +141,14 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     !append &&
     status(row) === "pending" &&
     data.rows.some((r) => r.id !== row.id && status(r) === "pending");
-  const issues = append
-    ? []
-    : Array.from(
-        new Set(
-          [row.conflict, row.account_issue, ...row.issues].filter(Boolean),
-        ),
-      );
+  const issues =
+    append || history
+      ? []
+      : Array.from(
+          new Set(
+            [row.conflict, row.account_issue, ...row.issues].filter(Boolean),
+          ),
+        );
   const known = (id: string) => data.accounts.find((a) => a.id === id);
   function select(a?: Account) {
     if (a) {
@@ -129,8 +162,8 @@ export function Review({ data, desk, row, append, close, next }: Props) {
       });
     }
   }
-  async function abandon() {
-    if (busy) return;
+  async function canLeave() {
+    if (busy) return false;
     if (
       edited &&
       !(await modal.confirm({
@@ -140,11 +173,18 @@ export function Review({ data, desk, row, append, close, next }: Props) {
         cancelText: "继续编辑",
       }))
     )
-      return;
-    close();
+      return false;
+    return true;
+  }
+  async function abandon() {
+    if (await canLeave()) close();
   }
   async function save(advance: boolean) {
-    if (excluded || busy || (crossed && !confirmPeriod)) return;
+    if (excluded || history || busy || needsConfirmation) return;
+    if (mappingActive && !labelCount) {
+      void message.warning("请在原文中选取一个字段标签，或退出字段学习。");
+      return;
+    }
     if (!data.allow_missing_bank && !draft.bank.trim()) {
       void message.warning("请补全开户行后保存。");
       return;
@@ -163,6 +203,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
       account: draft.account.trim(),
       bank: draft.bank.trim(),
       confirm_period: confirmPeriod,
+      confirm_end: earlyEnd && confirmedEnd === draft.date,
       currency: draft.currency.trim().toUpperCase(),
     };
     const result = await desk.apply(
@@ -172,6 +213,10 @@ export function Review({ data, desk, row, append, close, next }: Props) {
             action: "review",
             id: row.id,
             remember: canRemember && remember,
+            ...(mappingActive && {
+              labels: selectedLabels,
+              apply_similar: applySimilar,
+            }),
             ...fields,
           },
     );
@@ -183,6 +228,8 @@ export function Review({ data, desk, row, append, close, next }: Props) {
       ...result.rows.slice(0, i),
     ].find((r) => status(r) === "pending");
     if (updated?.conflict) void message.warning("已保存。" + updated.conflict);
+    else if (updated && status(updated) === "pending")
+      void message.warning("已保存。该记录还有其他待核事项。");
     else
       void message.success(
         append
@@ -208,7 +255,13 @@ export function Review({ data, desk, row, append, close, next }: Props) {
       title={
         <div className="line">
           <span>
-            {append ? "补录同份原件" : excluded ? "已排除记录" : "核对原件"}
+            {append
+              ? "补录同份原件"
+              : history
+                ? "历史日结"
+                : excluded
+                  ? "已排除记录"
+                  : "核对原件"}
           </span>
           <span className="small muted">
             {append
@@ -220,7 +273,19 @@ export function Review({ data, desk, row, append, close, next }: Props) {
     >
       <div className="review-grid">
         {desk.scope && (
-          <Preview {...desk.scope} row={row} page={page} go={go} />
+          <Preview
+            {...desk.scope}
+            row={row}
+            page={page}
+            go={go}
+            selecting={mappingActive ? labelNames[target] : ""}
+            pickLabel={(value) => {
+              setLabels({ ...labels, [target]: value });
+              void message.success(
+                "已选取" + labelNames[target] + "标签，请核对后再保存。",
+              );
+            }}
+          />
         )}
         <form
           className="review-form"
@@ -236,6 +301,18 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 {row.format_name}
               </span>
             </div>
+            {history && (
+              <p className="muted">用于核对日结余额衔接，不单独导出。</p>
+            )}
+            {!append && row.daily && (
+              <DailyChain
+                row={row}
+                data={data}
+                jump={async (target) => {
+                  if (await canLeave()) next(target);
+                }}
+              />
+            )}
             {append && (
               <div className="attention">
                 补录记录与左侧当前页关联，不会改变原记录。
@@ -262,7 +339,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   placeholder="填写银行名称"
                   value={draft.bank}
                   required={!data.allow_missing_bank}
-                  disabled={excluded}
+                  disabled={excluded || history}
                   onChange={(e) =>
                     changeIdentity({ ...draft, bank: e.target.value })
                   }
@@ -278,7 +355,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   placeholder="如 USD"
                   value={draft.currency}
                   maxLength={3}
-                  disabled={excluded}
+                  disabled={excluded || history}
                   onChange={(e) =>
                     changeIdentity({
                       ...draft,
@@ -290,6 +367,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
             </div>
             {!append &&
               !excluded &&
+              !history &&
               row.raw_bank &&
               row.raw_bank !== draft.bank && (
                 <button
@@ -308,14 +386,14 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 id="row-account"
                 placeholder="输入完整银行账号"
                 value={draft.account}
-                disabled={excluded}
+                disabled={excluded || history}
                 autoComplete="off"
                 required
                 onChange={(e) =>
                   changeIdentity({ ...draft, account: e.target.value })
                 }
               />
-              {!!data.accounts.length && !excluded && (
+              {!!data.accounts.length && !excluded && !history && (
                 <Select
                   className="pick-known"
                   aria-label="从账户台账选择"
@@ -361,7 +439,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 已销户，请核实是否为历史对账单。
               </small>
             )}
-            {!append && !excluded && (
+            {!append && !excluded && !history && (
               <>
                 {row.raw_account && row.raw_account !== draft.account && (
                   <button
@@ -373,6 +451,25 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   >
                     使用原件账号 {row.raw_account}
                   </button>
+                )}
+                {!!row.identifiers?.length && (
+                  <div className="candidate-line">
+                    <span>原件其他号码</span>
+                    {Array.from(new Set(row.identifiers))
+                      .filter(Boolean)
+                      .map((id) => (
+                        <button
+                          type="button"
+                          key={id}
+                          aria-pressed={draft.account === id}
+                          onClick={() =>
+                            changeIdentity({ ...draft, account: id })
+                          }
+                        >
+                          {id}
+                        </button>
+                      ))}
+                  </div>
                 )}
                 {hintText(row.hint) && <small>{hintText(row.hint)}</small>}
                 {!!row.suggested.length && (
@@ -405,7 +502,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   autoComplete="off"
                   required
                   value={draft.balance}
-                  disabled={excluded}
+                  disabled={excluded || history}
                   onChange={(e) =>
                     change({ ...draft, balance: e.target.value })
                   }
@@ -420,15 +517,16 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   max="9999-12-31"
                   value={draft.date}
                   required
-                  disabled={excluded}
+                  disabled={excluded || history}
                   onChange={(e) => {
                     confirmDate("");
+                    confirmEnd("");
                     change({ ...draft, date: e.target.value });
                   }}
                 />
               </div>
             </div>
-            {!append && !excluded && !!row.candidates.length && (
+            {!append && !excluded && !history && !!row.candidates.length && (
               <div className="candidate-line">
                 <span>候选余额</span>
                 {row.candidates.map((v, i) => (
@@ -442,7 +540,20 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 ))}
               </div>
             )}
-            {crossed && !excluded && (
+            {earlyEnd && !excluded && !history && (
+              <div className="attention">
+                <div>截止日早于月末。请先核实此后是否发生交易。</div>
+                <Checkbox
+                  checked={confirmedEnd === draft.date}
+                  onChange={(e) =>
+                    confirmEnd(e.target.checked ? draft.date : "")
+                  }
+                >
+                  确认余额可用于月末并保留原日期
+                </Checkbox>
+              </div>
+            )}
+            {crossed && !excluded && !history && (
               <div className="attention">
                 <div>
                   日期不在{monthLabel(data.month)}
@@ -458,12 +569,15 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 </Checkbox>
               </div>
             )}
-            {!append && !excluded && row.format && (
+            {!append && !excluded && !history && row.format && (
               <div className="remember">
                 <Checkbox
                   checked={canRemember && remember}
                   disabled={!canRemember}
-                  onChange={(e) => setRemember(e.target.checked)}
+                  onChange={(e) => {
+                    setRemember(e.target.checked);
+                    if (!e.target.checked) setLearn(false);
+                  }}
                 >
                   记住此开户行、账号和对账单格式
                 </Checkbox>
@@ -476,13 +590,86 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                       ? "本项目内跨月匹配，每次重新读取余额和日期。"
                       : "未读到完整账号。下次若无法唯一匹配，只给出候选，余额仍须核实。"}
                 </small>
+                {canRemember && remember && row.learnable === false && (
+                  <small>
+                    当前记录没有可学习的独立字段，仍可记住账户对应关系。
+                  </small>
+                )}
+                {canRemember && remember && row.learnable !== false && (
+                  <div className="teach-fields" ref={layoutEditor}>
+                    <button
+                      type="button"
+                      className="line"
+                      aria-expanded={learn}
+                      onClick={() => {
+                        setLearn(!learn);
+                        if (!learn)
+                          requestAnimationFrame(() =>
+                            layoutEditor.current?.scrollIntoView({
+                              block: "nearest",
+                            }),
+                          );
+                      }}
+                    >
+                      <ScanText size={16} />
+                      {learn ? "退出字段学习" : "学习字段位置"}
+                    </button>
+                    {learn && (
+                      <>
+                        <p>
+                          先选字段，再点左侧原文。支持单记录原件首尾各两页的行首标签。标签后须紧跟已核实的值，可手动修正标签。
+                        </p>
+                        {(Object.keys(labelNames) as (keyof EditFields)[]).map(
+                          (key) => (
+                            <div className="map-field" key={key}>
+                              <button
+                                type="button"
+                                aria-pressed={target === key}
+                                onClick={() => selectTarget(key)}
+                              >
+                                {labelNames[key]}
+                              </button>
+                              <Input
+                                size="small"
+                                aria-label={labelNames[key] + "标签"}
+                                placeholder={
+                                  target === key ? "选择原文或输入标签" : "选填"
+                                }
+                                value={labels[key] || ""}
+                                allowClear
+                                onFocus={() => selectTarget(key)}
+                                onChange={(e) =>
+                                  setLabels({
+                                    ...labels,
+                                    [key]: e.target.value,
+                                  })
+                                }
+                                maxLength={80}
+                              />
+                            </div>
+                          ),
+                        )}
+                        <Checkbox
+                          checked={applySimilar}
+                          disabled={!labelCount}
+                          onChange={(e) => setApplySimilar(e.target.checked)}
+                        >
+                          应用到本月同版式、未经人工确认的记录
+                        </Checkbox>
+                        <p>
+                          保存时会更新这组标签，留空字段沿用默认规则。新提取的候选值须核实，不复制本条金额和日期。
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             {!append && row.evidence.length > 0 && (
               <details className="evidence">
                 <summary>识别原文</summary>
                 {row.evidence.map((line, i) => (
-                  <div className="break" key={i}>
+                  <div className="break" dir="auto" key={i}>
                     {line}
                   </div>
                 ))}
@@ -490,7 +677,9 @@ export function Review({ data, desk, row, append, close, next }: Props) {
             )}
           </div>
           <div className="split review-footer">
-            {append ? (
+            {history ? (
+              <span />
+            ) : append ? (
               <Button type="text" disabled={busy} onClick={abandon}>
                 取消
               </Button>
@@ -509,7 +698,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 {excluded ? "恢复记录" : "排除此条"}
               </Button>
             )}
-            {excluded ? (
+            {excluded || history ? (
               <Button onClick={close} type="primary">
                 关闭
               </Button>
@@ -518,7 +707,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                 <Button
                   htmlType="submit"
                   type={hasNext ? "default" : "primary"}
-                  disabled={busy || (crossed && !confirmPeriod)}
+                  disabled={busy || needsConfirmation}
                 >
                   {append ? "确认补录" : "保存确认"}
                 </Button>
@@ -526,7 +715,7 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   <Button
                     type="primary"
                     loading={busy}
-                    disabled={crossed && !confirmPeriod}
+                    disabled={needsConfirmation}
                     onClick={() => save(true)}
                   >
                     确认并下一条
@@ -539,5 +728,68 @@ export function Review({ data, desk, row, append, close, next }: Props) {
         </form>
       </div>
     </Modal>
+  );
+}
+
+// Show the chronological evidence behind a merged daily result. The backend
+// alone decides continuity and eligibility for export.
+function DailyChain({
+  row,
+  data,
+  jump,
+}: {
+  row: Entry;
+  data: Snapshot;
+  jump: (row: Entry) => void;
+}) {
+  const norm = (s: string) => s.toUpperCase().replace(/\s/g, "");
+  const sources =
+    row.raw_account && row.currency
+      ? data.rows
+          .filter(
+            (r) =>
+              r.daily &&
+              r.status !== "excluded" &&
+              r.date.startsWith(data.month) &&
+              norm(r.raw_account) === norm(row.raw_account) &&
+              norm(r.currency) === norm(row.currency) &&
+              norm(r.raw_bank) === norm(row.raw_bank) &&
+              norm(r.company) === norm(row.company) &&
+              (!r.matched || !row.matched || row.matched === r.matched),
+          )
+          .sort((a, b) => a.date.localeCompare(b.date))
+      : [];
+  return (
+    <>
+      <small>
+        日结单{row.sequence && " № " + row.sequence}　期初余额{" "}
+        {row.opening ? balanceText(row.opening) : "待核实"}
+      </small>
+      {sources.length > 1 && sources.some((r) => r.id === row.id) && (
+        <details className="daily-chain">
+          <summary>本月同账号日结明细 · {sources.length} 份</summary>
+          <div>
+            <div>
+              <span>日期</span>
+              <span>期初余额</span>
+              <span>当日结余</span>
+            </div>
+            {sources.map((r) => (
+              <button
+                type="button"
+                key={r.id}
+                title={r.file}
+                disabled={r.id === row.id}
+                onClick={() => jump(r)}
+              >
+                <span>{r.date}</span>
+                <span>{r.opening ? balanceText(r.opening) : "—"}</span>
+                <span>{r.balance ? balanceText(r.balance) : "—"}</span>
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+    </>
   );
 }

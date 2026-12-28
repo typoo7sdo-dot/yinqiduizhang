@@ -1,0 +1,11 @@
+Additional local recognition assets for BankDesk Lite 0.5.0
+PP-OCRv5 mobile text recognition models from PaddleOCR (PaddlePaddle authors).
+ONNX distribution by RapidAI / RapidOCR, pinned at v3.10.0, Apache License 2.0.
+Copyright and license notices apply. See ../LICENSE-APACHE.txt.
+Models were renamed only. The CTC character lists are embedded in the models.
+latin.onnx = latin, cyrillic.onnx = eslav, arabic.onnx = arabic, thai.onnx = th.
+The model origins and SHA-256 values are listed in models.json.
+Upstream projects and model manifest
+https://github.com/PaddlePaddle/PaddleOCR
+https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml
+These addresses document provenance. Recognition does not contact them.

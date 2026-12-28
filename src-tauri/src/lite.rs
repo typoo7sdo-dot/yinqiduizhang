@@ -8,8 +8,21 @@ use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 mod bank_tests;
 mod collection;
+mod learning;
+mod maturity;
+pub(crate) mod scripts;
+pub(crate) use infer::regional::html_text;
+pub(crate) fn is_html(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".htm") || lower.ends_with(".html")
+}
+#[cfg(test)]
+mod field_test;
 mod identity_register;
+pub(crate) mod import_progress;
 mod infer;
+#[cfg(test)]
+mod multilingual_tests;
 mod output;
 mod project;
 mod register_excel;
@@ -38,7 +51,10 @@ pub(crate) fn numeric_account(range: &calamine::Range<calamine::Data>) -> bool {
                         | "ACCOUNTNUMBER"
                         | "ACCOUNTNO"
                         | "ACCOUNTNO."
-                ) {
+                ) || (label.len() <= 160
+                    && !label.trim_start().starts_with(|c: char| c.is_ascii_digit())
+                    && infer::polyglot::account_label(label))
+                {
                     columns.insert(i);
                     if matches!(row.get(i + 1), Some(Data::Int(_) | Data::Float(_))) {
                         return true;
@@ -53,13 +69,31 @@ use collection::Collection;
 #[cfg(feature = "desktop")]
 pub(crate) use collection::RegisterPreview;
 pub(crate) use project::LiteProject;
-pub(crate) use store::{selected_files, Library};
 #[cfg(feature = "desktop")]
-pub(crate) use store::{ReadResult, Receipt};
+pub(crate) use store::{inventory, ReadResult, Receipt};
+pub(crate) use store::{selected_files, Library};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Row {
+    /// Observed facts, never used to transfer amounts or bind an account.
+    pub language: String,
+    pub ocr_profile: String,
+    pub identifiers: Vec<String>,
+    pub learnable: bool,
+    #[serde(skip)]
+    pub contributors: Vec<String>,
+    #[serde(skip)]
+    pub source_company: String,
+    pub daily: bool,
+    pub opening: String,
+    pub sequence: String,
+    pub month_end: String,
+    pub end_confirmed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub template_ids: Vec<String>,
     pub id: String,
     pub source: String,
     pub file: String,
@@ -96,6 +130,8 @@ fn legacy_source() -> String {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Account {
+    #[serde(default)]
+    pub aliases: Vec<String>,
     pub id: String,
     pub account: String,
     // Stable source name. 0.1.0 accounts use their old display name until edited.
@@ -124,6 +160,8 @@ pub struct Account {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Rule {
+    #[serde(default)]
+    pub labels: learning::Labels,
     pub id: String,
     pub format: String,
     pub format_name: String,
@@ -137,6 +175,10 @@ pub struct Rule {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Action {
+    pub aliases: Vec<String>,
+    pub confirm_end: bool,
+    pub labels: Option<learning::Labels>,
+    pub apply_similar: bool,
     pub action: String,
     pub account_id: String,
     pub ids: Vec<String>,
@@ -260,6 +302,7 @@ impl Action {
             origin_bank: String::new(),
             bank: bank_name(&self.bank)?,
             account: account_no(&self.account)?,
+            aliases: learning::aliases(&self.aliases, &self.account)?,
             currency,
             note: field(&self.note, "备注", 250)?,
             company: field(&self.company, "开户单位", 200)?,
@@ -402,6 +445,7 @@ impl Book {
                 }
             }
         }
+        maturity::summarize(&mut rows, &self.month);
         Snapshot {
             rev,
             root,
@@ -422,6 +466,7 @@ impl Book {
     }
 
     fn edit_account(&mut self, mut a: Account) -> Res<()> {
+        learning::validate_aliases(&a, &self.accounts)?;
         if self.accounts.iter().any(|other| {
             other.id != a.id
                 && norm(&other.account) == norm(&a.account)
@@ -450,7 +495,10 @@ impl Book {
             a.source.clone_from(&prior.source);
             a.first_month.clone_from(&prior.first_month);
             a.last_month.clone_from(&prior.last_month);
-            if norm(&prior.account) != norm(&a.account) || prior.currency != a.currency {
+            if norm(&prior.account) != norm(&a.account)
+                || prior.currency != a.currency
+                || prior.aliases != a.aliases
+            {
                 self.forget_account(&a.id)
             } else {
                 a.origin_bank = prior.origin().to_owned();
@@ -556,6 +604,7 @@ impl Book {
             currency: raw.currency.clone(),
             raw_account: raw.raw_account.clone(),
             hint: raw.hint.clone(),
+            labels: Default::default(),
         };
         let rule_id = if let Some(r) = self.rules.iter().find(|r| {
             r.format == rule.format
@@ -669,6 +718,7 @@ impl Book {
                 }
                 let mut r = raw.clone();
                 r.date = date(&op.date)?;
+                r.end_confirmed = op.confirm_end;
                 if outside_month(&r.date, &self.month) {
                     if !op.confirm_period {
                         return Err(format!(
@@ -711,11 +761,17 @@ impl Book {
                             r.matched.clone_from(&old.matched);
                         }
                     }
-                    if op.remember || changed {
+                    let previous = self
+                        .taught
+                        .get(&raw.id)
+                        .and_then(|id| self.rules.iter().find(|r| &r.id == id))
+                        .map(|r| r.labels.clone());
+                    if changed {
                         self.unteach(&raw.id)
                     }
                     if op.remember {
-                        r.matched = self.remember(&raw, a, &op.account_id)?
+                        r.matched = self.remember(&raw, a, &op.account_id)?;
+                        self.teach_fields(&raw, &r, op.labels.or(previous), op.apply_similar)?;
                     }
                     self.entries[i].review = Some(r);
                 }

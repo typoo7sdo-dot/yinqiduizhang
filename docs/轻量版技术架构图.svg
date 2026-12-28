@@ -1,84 +1,234 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1090" viewBox="0 0 1600 1090" role="img" aria-labelledby="lite-title lite-desc" lang="zh-CN">
-<title id="lite-title">对账单助手 · 轻量版 0.3.1 技术架构图</title>
-<desc id="lite-desc">React 界面调用十四个 Tauri 命令。Rust 主进程管理项目、月份和导入，识别子进程用 PDFium、本地 OCR 或 Calamine 返回页文本。主进程提取字段、匹配台账、核对收件、复核并导出。原件、SQLite 数据库、导出和备份均保存在当前项目。</desc>
-<defs>
-<style>
-.lite-arch text{font-family:"Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#152f35;font-size:21px}
-.lite-arch .title{font-size:42px;letter-spacing:1px;font-weight:700}
-.lite-arch .brand{font-weight:600;fill:#126753;font-size:21px}
-.lite-arch .h{font-size:25px;font-weight:700}
-.lite-arch .label{font-size:24px;font-weight:700}
-.lite-arch .small{fill:#496269;font-size:19px}
-.lite-arch .tag{font-family:Consolas,monospace;font-size:19px;fill:#00745b;font-weight:600}
-.lite-arch .code{font-family:Consolas,"Microsoft YaHei",monospace;font-size:19px;fill:#396067}
-.lite-arch .white{fill:#fff}
-.lite-arch .pale{fill:#c7efe1}
-.lite-arch .teal{fill:#006a54}
-.lite-arch .blue{fill:#205e96}
-.lite-arch .sep{stroke:#c8dbd8;stroke-width:1.5}
-.lite-arch .arrow{fill:none;stroke:#16836e;stroke-width:2.8;marker-end:url(#lite-end)}
-.lite-arch .two{marker-start:url(#lite-start)}
-.lite-arch .panel{fill:#fff;stroke:#bed6cf;stroke-width:1.5}
-.lite-arch .ico{fill:none;stroke:#067a62;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-</style>
-<marker id="lite-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#16836e"/></marker>
-<marker id="lite-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M10 0 0 5 10 10Z" fill="#16836e"/></marker>
-</defs>
-<g class="lite-arch">
-<rect width="1600" height="1090" fill="#f5f9f7"/>
-<g transform="translate(54 38)"><rect width="48" height="48" rx="12" fill="#065d4d"/><path d="M8 17 24 9 40 17 24 25Z" fill="#c9f58c"/><path d="m9 24 15 8 15-8m-30 7 15 8 15-8" fill="none" stroke="white" stroke-width="2.5"/></g>
-<text x="120" y="70" class="brand">对账单助手　/　轻量版</text>
-<text x="54" y="137" class="title">技术架构与数据流</text>
-<text x="1546" y="68" text-anchor="end" class="code">v0.3.1　 /　 Windows x64</text>
-<text x="1546" y="127" text-anchor="end" class="small">账户台账跨月共享，按月核对收件、台账导入、复核与导出。</text>
-<path class="sep" d="M54 167H1546"/>
-<g transform="translate(54 225)"><text class="tag">01</text><text y="39" class="label">桌面界面</text><text y="73" class="code">React 19</text></g>
-<g transform="translate(54 408)"><text class="tag">02</text><text y="39" class="label">命令与会话</text><text y="73" class="code">Tauri 2</text></g>
-<g transform="translate(54 599)"><text class="tag">03</text><text y="39" class="label">识别与复核</text><text y="73" class="code">Rust</text></g>
-<g transform="translate(54 889)"><text class="tag">04</text><text y="39" class="label">项目文件夹</text><text y="73" class="code">SQLite</text></g>
-<rect x="260" y="197" width="1286" height="111" rx="16" class="panel"/>
-<g transform="translate(292 224)"><path class="ico" d="M1 6h12l4 5h16v18H1Zm0 10h32"/><text x="52" y="15" class="label">项目与月份</text><text x="52" y="53" class="small">新建、打开、切换</text></g>
-<g transform="translate(611 224)"><path class="sep" d="M-35 -4v65"/><path class="ico" d="M4 6H1v8M1 23v7h7m18 0h7v-7m0-9V6h-7M6 18h22M9 11h14m-14 14h10"/><text x="52" y="15" class="label">导入与扫描</text><text x="52" y="53" class="small">选择文件或文件夹</text></g>
-<g transform="translate(930 224)"><path class="sep" d="M-35 -4v65"/><path class="ico" d="M1 3h23v14M1 3v26h14M7 10h11M7 16h6M7 22h4M31 23a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 5 5"/><text x="52" y="15" class="label">原件复核</text><text x="52" y="53" class="small">核对开户单位与币种</text></g>
-<g transform="translate(1249 224)"><path class="sep" d="M-35 -4v65"/><path class="ico" d="M3 5h28v25H3Zm0 7h28M8 24h6m6 0h4"/><text x="52" y="15" class="label">账户台账</text><text x="52" y="53" class="small">单位、状态、记忆</text></g>
-<path class="arrow" d="M478 313v54"/><text x="498" y="348" class="small">invoke 调用</text>
-<path class="arrow" d="M1141 367v-54"/><text x="1164" y="348" class="small">快照、预览、导出结果</text>
-<rect x="260" y="373" width="1286" height="115" rx="16" fill="#074f46"/>
-<text x="291" y="421" class="h white">14 个桌面命令</text><text x="291" y="456" class="code pale">desktop/lite_app.rs</text>
-<path d="M580 396v69" stroke="#49877d" stroke-width="1.5"/>
-<text x="619" y="421" class="label white">项目会话与月份</text><text x="619" y="456" class="small pale">项目独占锁与会话校验</text>
-<text x="939" y="421" class="label white">文件与预览令牌</text><text x="939" y="456" class="small pale">单据读取与台账预览</text>
-<text x="1257" y="421" class="label white">写入前检查</text><text x="1257" y="456" class="small pale">修订号、路径、原件指纹</text>
-<path class="arrow" d="M401 493v51"/><text x="420" y="524" class="small">原件导入</text>
-<path class="arrow two" d="M1404 493v51"/><text x="1382" y="524" text-anchor="end" class="small">复核与导出</text>
-<g transform="translate(260 550)">
-<rect width="281" height="221" rx="16" class="panel"/>
-<text x="22" y="43" class="h ">导入与归档</text><text x="22" y="76" class="code teal">lite/store.rs</text><path d="M22 95h237" class="sep"/>
-<text x="22" y="129" class="small">当月目录扫描</text><text x="22" y="163" class="small">BLAKE3 内容去重</text><text x="22" y="197" class="small">原件复制与路径登记</text>
-</g>
-<g transform="translate(595 550)">
-<rect width="281" height="221" rx="16" fill="#eaf3ff" stroke="#6b99cc" stroke-width="2" stroke-dasharray="7 4"/>
-<text x="22" y="43" class="h blue">识别子进程</text><text x="22" y="76" class="code blue">--worker</text><path d="M22 95h237" class="sep"/>
-<text x="22" y="129" class="small">PDFium 读取文字</text><text x="22" y="163" class="small">扫描页调用本地 OCR</text><text x="22" y="197" class="small">Calamine 读取 XLSX</text>
-</g>
-<g transform="translate(930 550)">
-<rect width="281" height="221" rx="16" class="panel"/>
-<text x="22" y="43" class="h ">识别与建档</text><text x="22" y="76" class="code teal">identity_register.rs</text><path d="M22 95h237" class="sep"/>
-<text x="22" y="129" class="small">提取账号、余额、日期</text><text x="22" y="163" class="small">核对开户行、户名、币种</text><text x="22" y="197" class="small">匹配账号及格式记忆</text>
-</g>
-<g transform="translate(1265 550)">
-<rect width="281" height="221" rx="16" class="panel"/>
-<text x="22" y="43" class="h ">收件与导出</text><text x="22" y="76" class="code teal">collection.rs</text><path d="M22 95h237" class="sep"/>
-<text x="22" y="129" class="small">台账预览与确认</text><text x="22" y="163" class="small">应收继承与逐户核验</text><text x="22" y="197" class="small">冲突复核、分类导出</text>
-</g>
-<path class="arrow" d="M547 660h42"/><path class="arrow" d="M882 660h42"/><path class="arrow" d="M1217 660h42"/>
-<path class="arrow two" d="M401 777v60"/><path class="arrow two" d="M1071 777v60"/><path class="arrow" d="M1404 777v60"/>
-<text x="421" y="814" class="small">原件与指纹</text><text x="1052" y="814" text-anchor="end" class="small">项目规则与当月记录</text><text x="1385" y="814" text-anchor="end" class="small">校验后写入</text>
-<rect x="260" y="843" width="1286" height="151" rx="16" fill="#e4f3eb" stroke="#b6d7c8" stroke-width="1.5"/>
-<path class="sep" d="M606 868v101M1127 868v101"/>
-<text x="286" y="884" class="label teal">01_银行对账单</text><text x="286" y="923" class="small">按年、月保留原件</text><text x="286" y="958" class="small">项目内使用相对路径</text>
-<text x="634" y="884" class="label teal">.bankdesk / lite.db</text><text x="634" y="923" class="small">跨月台账、格式记忆、销户状态</text><text x="634" y="958" class="small">各月应收范围、识别和复核记录</text>
-<text x="1154" y="884" class="label teal">02_导出结果 · 账户台账</text><text x="1154" y="923" class="small">按月存放四列、明细和收件清单</text><text x="1154" y="958" class="small">项目内保存模板、原表和台账</text>
-<text x="54" y="1053" class="small">蓝框为对账单识别子进程。台账 Excel 由主进程单独解析，核验预览令牌、修订号和指纹后写入项目。</text>
-<text x="1546" y="1053" text-anchor="end" class="tag">BANKDESK  /  LITE</text>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1612" viewBox="0 0 1920 1612" role="img" aria-labelledby="tech-title tech-desc" lang="zh-CN">
+  <title id="tech-title">对账单助手 · 轻量版 0.5.1 · 技术架构与项目数据流</title>
+  <desc id="tech-desc">React 经 Tauri 2 调用 Rust 主进程。主进程检查会话、文件和修订号，每次向本机识别子进程发送一份原件。子进程逐页读取文本并按需调用离线 OCR。每份原件通过独立的 onProgress 通道回传阶段和页码，界面统计已用时间并估算当前文件剩余时间。lite_skip 校验会话、月份和令牌，跳过后不会写入该份记录，并继续处理下一份。选择停止后续导入时，当前文件仍会处理完。主进程解析语言和业务字段，匹配台账、保存证据、处理复核和导出。原件、数据库和导出结果都保存在独立项目内。</desc>
+  <defs>
+    <style>
+      text{font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;font-size:21px;fill:#173c39}
+      .brand{font-size:21px;font-weight:600;letter-spacing:2px;fill:#bcf0cd}
+      .head{font-size:43px;font-weight:700;letter-spacing:1px;fill:white}
+      .title{font-size:26px;font-weight:700}
+      .label{font-size:23px;font-weight:700}
+      .tag{font-size:20px;font-weight:700;fill:#086f59}
+      .small{font-size:20px;fill:#41635e}
+      .white{fill:white}
+      .pale{fill:#c0e3dc}
+      .blue{fill:#365b97}
+      .code{font-family:Consolas,"Microsoft YaHei",monospace;font-size:20px;fill:#307064}
+      .number{font-family:Consolas,monospace;font-size:25px;fill:#0b7862;font-weight:700}
+      .box{fill:white;stroke:#c7ddd7;stroke-width:2}
+      .sep{stroke:#c7ddd7;stroke-width:1.7}
+      .flow{fill:none;stroke:#11806d;stroke-width:3.5;stroke-linecap:round;marker-end:url(#down)}
+      .both{marker-start:url(#up)}
+      .icon{stroke:#10755f;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round;fill:none}
+    </style>
+    <marker id="down" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#11806d"/></marker>
+    <marker id="up" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M10 0 0 5 10 10Z" fill="#11806d"/></marker>
+  </defs>
+  <rect width="1920" height="1612" fill="#f3f8f6"/>
+  <rect width="1920" height="138" fill="#073e37"/>
+  <path d="M910 0l138 138M982 0l138 138M1054 0l138 138M1126 0l138 138" stroke="#165249" stroke-width="2"/>
+  <g transform="translate(60 30)">
+    <rect width="78" height="78" rx="20" fill="#17634f"/>
+    <path d="M12 30 39 15 66 30 39 45Z" fill="#c6f492"/>
+    <path d="M13 42 39 56 65 42M13 54 39 68 65 54" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+  <text x="164" y="51" class="brand">对账单助手　轻量版 0.5.1</text>
+  <text x="162" y="104" class="head">技术架构与项目数据流</text>
+  <text x="1860" y="55" class="label white" text-anchor="end">Windows x64　 /　 本地离线运行</text>
+  <text x="1860" y="99" class="pale" text-anchor="end">应用随附识别模型与运行库，原件和账户资料留在本机。</text>
+
+  <!-- UI and the IPC boundary -->
+  <g transform="translate(60 207)">
+    <text class="number">01</text>
+    <text y="41" class="title">桌面界面</text>
+    <text y="78" class="code">React 19</text>
+  </g>
+  <g transform="translate(285 182)">
+    <rect class="box" width="1575" height="126" rx="18"/>
+    <path class="sep" d="M393 24V102M787 24V102M1181 24V102"/>
+    <g transform="translate(30 34)">
+      <path class="icon" d="M1 6H15L20 12H38V33H1ZM1 18H38"/>
+      <text x="57" y="25" class="title">项目与月份</text>
+      <text x="57" y="64" class="small">新建、打开、切换月份</text>
+    </g>
+    <g transform="translate(424 34)">
+      <path class="icon" d="M10 3H2V12M2 25V34H10M28 34H36V25M36 12V3H28M6 18H32M12 11H25M12 25H25"/>
+      <text x="57" y="25" class="title">导入与扫描</text>
+      <text x="57" y="64" class="small">逐页进度、时间估算与异常</text>
+    </g>
+    <g transform="translate(818 34)">
+      <path class="icon" d="M2 2H28V14M2 2V35H16M9 11H21M9 18H14M9 25H13M34 25A8 8 0 1 1 18 25A8 8 0 1 1 34 25ZM32 31 39 38"/>
+      <text x="57" y="25" class="title">原件复核</text>
+      <text x="57" y="64" class="small">查证据、选账户、重新识别</text>
+    </g>
+    <g transform="translate(1212 34)">
+      <rect x="1" y="4" width="38" height="31" class="icon" rx="3"/>
+      <path class="icon" d="M1 14H39M9 24H15M24 24H30"/>
+      <text x="57" y="25" class="title">账户与导出</text>
+      <text x="57" y="64" class="small">台账管理、收件核对与报表</text>
+    </g>
+  </g>
+  <path d="M460 315V380" class="flow"/>
+  <text x="482" y="355" class="tag">导入窗口逐份调用 lite_read，传入令牌与 onProgress 通道</text>
+  <path d="M1684 380V315" class="flow"/>
+  <text x="1662" y="355" class="tag" text-anchor="end">返回快照、原件预览、识别报告及导出路径</text>
+
+  <g transform="translate(60 414)">
+    <text class="number">02</text>
+    <text y="41" class="title">命令与会话</text>
+    <text y="78" class="code">Tauri 2 IPC</text>
+  </g>
+  <g transform="translate(285 387)">
+    <rect width="1575" height="130" rx="18" fill="#074f46"/>
+    <path d="M393 24V106M787 24V106M1181 24V106" stroke="#4c8378" stroke-width="1.5"/>
+    <text x="30" y="53" class="title white">16 个桌面命令</text>
+    <text x="30" y="95" class="pale" style="font-family:Consolas,monospace">desktop/lite_app.rs</text>
+    <text x="425" y="53" class="label white">项目锁与会话</text>
+    <text x="425" y="95" class="pale">校验 session、month 和修订号</text>
+    <text x="818" y="53" class="label white">文件与台账预览令牌</text>
+    <text x="818" y="95" class="pale">切换项目或月份后作废旧令牌</text>
+    <text x="1212" y="53" class="label white">原件访问和写入校验</text>
+    <text x="1212" y="95" class="pale">检查项目路径、原件指纹和权限</text>
+  </g>
+  <!-- Each import gets its own progress channel. The skip request can interrupt a worker while the desk is locked. -->
+  <g transform="translate(60 581)">
+    <path class="icon" d="M4 20H29L37 8 49 32 57 20H79"/>
+    <text y="73" class="label">导入控制</text>
+    <text y="111" class="code">React + Rust</text>
+  </g>
+  <g transform="translate(285 537)">
+    <rect class="box" width="1575" height="184" rx="18"/>
+    <path class="sep" d="M522 25V159M1072 25V159"/>
+    <g transform="translate(30 26)">
+      <g class="icon"><circle cx="15" cy="15" r="14"/><path d="M15 7V15L22 19"/></g>
+      <text class="label" x="46" y="23">逐页回传　onProgress</text>
+      <text class="small" y="65">--worker 上报读取或 OCR 阶段、当前页和总页数。</text>
+      <text class="small" y="99">每份文件通过独立的 Tauri Channel 回传进度。</text>
+      <text class="small" y="133">窗口统计已用时间，按已完成页估算本份剩余时间。</text>
+    </g>
+    <g transform="translate(551 26)">
+      <path class="icon" d="M2 2L21 15 2 28ZM28 2V28"/>
+      <text class="label" x="46" y="23">跳过当前文件　lite_skip</text>
+      <text class="small" y="65">在 Imports 锁内核验 session、month、token。</text>
+      <text class="small" y="99">无需等待 Desk 锁，终止本份子进程并等待回收。</text>
+      <text class="small" y="133">仅保存前可跳过。本份不入库，继续读取下一份。</text>
+    </g>
+    <g transform="translate(1100 26)">
+      <path class="icon" d="M4 2H26Q29 2 29 5V25Q29 28 26 28H4Q1 28 1 25V5Q1 2 4 2Z"/>
+      <text class="label" x="46" y="23">停止后续导入</text>
+      <text class="small" y="65">窗口记下停止请求，等待当前文件处理完成。</text>
+      <text class="small" y="99">不再派发后续文件，保留已导入的记录。</text>
+      <text class="small" y="133">跳过或未读取的原件均可再次导入。</text>
+    </g>
+  </g>
+  <g transform="translate(0 204)">
+  <path class="flow" d="M460 524V594"/>
+  <text x="481" y="566" class="code">lite_pick → lite_read / lite_reparse</text>
+  <path class="flow both" d="M1684 524V594"/>
+  <text x="1663" y="566" class="code" text-anchor="end">lite_preview / lite_action / lite_export</text>
+
+  <!-- Rust main process, a per-document child process and in-process domain logic -->
+  <g transform="translate(60 635)">
+    <text class="number">03</text>
+    <text y="41" class="title">本机处理</text>
+    <text y="78" class="code">Rust</text>
+    <rect x="1" y="146" width="29" height="22" rx="5" fill="white" stroke="#92b7ad" stroke-width="2"/>
+    <text x="45" y="164" class="small">主进程</text>
+    <rect x="1" y="193" width="29" height="22" rx="5" fill="#ebf2ff" stroke="#6e91c0" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="45" y="211" class="small blue">识别子进程</text>
+    <text y="294" class="tag">低配置运行</text>
+    <text y="331" class="small">逐份处理文件</text>
+    <text y="364" class="small">同一文件复用模型</text>
+    <text y="397" class="small">处理完释放子进程</text>
+  </g>
+  <g transform="translate(285 602)">
+    <rect class="box" width="351" height="452" rx="18"/>
+    <text x="23" y="48" class="title">清点与调度</text>
+    <text x="23" y="83" class="code">lite/store.rs</text>
+    <path class="sep" d="M23 106H328"/>
+    <text x="23" y="146" class="label">导入原件</text>
+    <text x="23" y="182" class="small">选择外部资料或扫描当月目录</text>
+    <text x="23" y="214" class="small">BLAKE3 指纹去重</text>
+    <text x="23" y="267" class="label">整份重新识别</text>
+    <text x="23" y="303" class="small">保护已确认、排除和补录记录</text>
+    <text x="23" y="335" class="small">本次可指定扫描页文字类型</text>
+    <text x="23" y="390" class="label">启动同一程序的子进程</text>
+    <text x="23" y="425" class="small">通过标准输入传入 Doc 与资源路径</text>
+  </g>
+  <path class="flow" d="M643 830H685"/>
+  <g transform="translate(693 602)">
+    <rect width="351" height="452" rx="18" fill="#ebf2ff" stroke="#6e91c0" stroke-width="2.3" stroke-dasharray="9 6"/>
+    <text x="23" y="48" class="title blue">读取与离线 OCR</text>
+    <text x="23" y="83" class="code" style="fill:#365b97">导入用 --worker --progress</text>
+    <path d="M23 106H328" stroke="#bfcee6" stroke-width="1.7"/>
+    <text x="23" y="146" class="label blue">优先读取原文</text>
+    <text x="23" y="182" class="small">PDFium、Calamine 或网页表格</text>
+    <text x="23" y="214" class="small">仅扫描页调用 ONNX Runtime</text>
+    <text x="23" y="267" class="label blue">五套识别模型按需选择</text>
+    <text x="23" y="303" class="small">先读中英文，再按需抽样探测</text>
+    <text x="23" y="335" class="small">拉丁、西里尔、阿拉伯和泰文</text>
+    <text x="23" y="390" class="label blue">CPU 推理　每批最多 8 框</text>
+    <text x="23" y="425" class="small">算子内 2 线程，算子间 1 线程</text>
+  </g>
+  <path class="flow" d="M1051 830H1093"/>
+  <g transform="translate(1101 602)">
+    <rect class="box" width="351" height="452" rx="18"/>
+    <text x="23" y="48" class="title">解析与核验</text>
+    <text x="23" y="83" class="code">lite/infer.rs</text>
+    <path class="sep" d="M23 106H328"/>
+    <text x="23" y="146" class="label">接收 Pages 结果</text>
+    <text x="23" y="182" class="small">标准输出返回文本、页码与警告</text>
+    <text x="23" y="214" class="small">记录实际使用的 OCR 模型</text>
+    <text x="23" y="267" class="label">版式优先，检测 14 种语言</text>
+    <text x="23" y="303" class="small">区域和银行规则、多语摘要、</text>
+    <text x="23" y="335" class="small">通用解析依次尝试，保留原文</text>
+    <text x="23" y="390" class="label">六语摘要用 Decimal 复算</text>
+    <text x="23" y="425" class="small">不符清空余额，缺项或扫描待核实</text>
+  </g>
+  <path class="flow" d="M1459 830H1501"/>
+  <g transform="translate(1509 602)">
+    <rect class="box" width="351" height="452" rx="18"/>
+    <text x="23" y="48" class="title">归属、复核与输出</text>
+    <text x="23" y="83" class="code">Book::view / Book::apply</text>
+    <path class="sep" d="M23 106H328"/>
+    <text x="23" y="146" class="label">账户台账</text>
+    <text x="23" y="182" class="small">核实开户行、账号和币种</text>
+    <text x="23" y="214" class="small">完整唯一可建档，户名可后补</text>
+    <text x="23" y="267" class="label">从原件确认和记忆</text>
+    <text x="23" y="303" class="small">账号别名和字段标题可跨月复用</text>
+    <text x="23" y="335" class="small">每次重读余额、日期并核对归月</text>
+    <text x="23" y="390" class="label">收件与余额分别核验</text>
+    <text x="23" y="425" class="small">排除冲突，导出前复查来源指纹</text>
+  </g>
+
+  <!-- Local storage stays isolated by project. -->
+  <path d="M460 1061V1130" class="flow both"/>
+  <text x="481" y="1103" class="tag">归档原件与相对路径</text>
+  <path d="M1010 1061V1130" class="flow both" transform="translate(140 0)"/>
+  <text x="1128" y="1103" class="tag" text-anchor="end">事务保存证据、复核和规则</text>
+  <path d="M1684 1061V1130" class="flow"/>
+  <text x="1663" y="1103" class="tag" text-anchor="end">部分导出先确认，保留历次版本</text>
+  <g transform="translate(60 1171)">
+    <text class="number">04</text>
+    <text y="41" class="title">项目文件夹</text>
+    <text y="78" class="code">SQLite / XLSX</text>
+  </g>
+  <g transform="translate(285 1138)">
+    <rect width="1575" height="170" rx="18" fill="#e4f3eb" stroke="#b6d7c8" stroke-width="1.8"/>
+    <path d="M434 27V143M1001 27V143" stroke="#b2d5c8" stroke-width="1.8"/>
+    <text x="27" y="49" class="label">01_银行对账单</text>
+    <text x="27" y="94" class="small">按年月归档，外部原件保留</text>
+    <text x="27" y="132" class="small">台账原表与导出另存项目级「账户台账」</text>
+    <text x="465" y="49" class="label">.bankdesk/lite.db</text>
+    <text x="465" y="94" class="small">项目共享台账、规则和偏好，按月保存来源与复核</text>
+    <text x="465" y="132" class="small">lite-project.json 与数据库核对项目标识</text>
+    <text x="1033" y="49" class="label">02_导出结果</text>
+    <text x="1033" y="94" class="small">日常四列保留开户行、账号、余额和日期</text>
+    <text x="1033" y="132" class="small">明细另含开户单位和币种，月度收件清单独立导出</text>
+  </g>
+  <path class="sep" d="M60 1340H1860"/>
+  <text x="60" y="1382" class="tag">项目隔离</text>
+  <text x="190" y="1382" class="small">跨月沿用同一项目的账户与规则，不同项目彼此隔离。</text>
+  <text x="1860" y="1382" text-anchor="end" class="small">「项目备份」仅含数据库。完整迁移需先关闭项目，再复制含 .bankdesk 的整个项目文件夹。</text>
+  </g>
+</svg>

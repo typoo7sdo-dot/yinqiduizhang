@@ -18,7 +18,7 @@ pub(crate) struct ImportLine {
     pub current: Option<Account>,
 }
 
-const COLUMNS: [(&str, usize); 10] = [
+const COLUMNS: [(&str, usize); 11] = [
     ("开户单位", 40),
     ("单位简称", 20),
     ("开户行", 30),
@@ -26,6 +26,7 @@ const COLUMNS: [(&str, usize); 10] = [
     ("币种", 12),
     ("账户状态", 16),
     ("备注", 35),
+    ("其他账号", 48),
     ("来源", 16),
     ("首次发现月份", 20),
     ("最近收件月份", 20),
@@ -55,7 +56,7 @@ pub(super) fn ledger(accounts: &[Account]) -> Res<Vec<u8>> {
 
 fn account_sheet(accounts: &[Account], blank: bool) -> Res<Vec<u8>> {
     let mut book = Workbook::new();
-    let headers = if blank { &COLUMNS[..7] } else { &COLUMNS[..] };
+    let headers = if blank { &COLUMNS[..8] } else { &COLUMNS[..] };
     let (sheet, stripes) =
         output::table(&mut book, "账户台账", headers, accounts.len()).map_err(err)?;
     // Excel's built-in Text format also preserves leading zeros typed into
@@ -97,6 +98,7 @@ fn account_sheet(accounts: &[Account], blank: bool) -> Res<Vec<u8>> {
                 &a.currency,
                 if a.closed { "已销户" } else { "正常" },
                 &a.note,
+                &a.aliases.join("；"),
                 &a.source,
                 &a.first_month,
                 &a.last_month,
@@ -125,6 +127,7 @@ pub(super) fn checklist(rows: &[Collection], accounts: &[Account]) -> Res<Vec<u8
             ("收件状态", 16),
             ("复核情况", 16),
             ("异常原因", 58),
+            ("月末核实", 20),
         ],
         rows.len(),
     )
@@ -163,6 +166,7 @@ pub(super) fn checklist(rows: &[Collection], accounts: &[Account]) -> Res<Vec<u8
                     "—"
                 },
                 &row.reason,
+                &row.month_end,
             ],
         )?;
     }
@@ -195,12 +199,13 @@ fn column(v: &Data) -> Option<usize> {
         "账户状态" | "账号状态" | "状态" | "是否销户" | "STATUS" | "ACCOUNTSTATUS" => {
             5
         }
+        "其他账号" | "账号别名" | "ALTERNATEACCOUNTS" | "IBAN" | "清算账号" => 7,
         "备注" | "说明" | "NOTE" | "NOTES" | "REMARK" | "REMARKS" => 6,
         _ => return None,
     })
 }
 
-fn read_row(cells: [&Data; 7], formula: bool) -> Res<(Account, bool)> {
+fn read_row(cells: [&Data; 8], formula: bool) -> Res<(Account, bool)> {
     if formula {
         return Err("台账字段含公式，请核实后粘贴为值".into());
     }
@@ -231,6 +236,13 @@ fn read_row(cells: [&Data; 7], formula: bool) -> Res<(Account, bool)> {
         currency,
         closed,
         note: cells[6].to_string(),
+        aliases: cells[7]
+            .to_string()
+            .split(['；', ';', '，', ',', '\n'])
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect(),
         ..Default::default()
     }
     .info()?;
@@ -292,6 +304,11 @@ fn classify(
             changes.push(title);
         }
     }
+    if !incoming.aliases.is_empty() && incoming.aliases != current.aliases {
+        overwrite |= !current.aliases.is_empty();
+        account.aliases = incoming.aliases;
+        changes.push("其他账号");
+    }
     if has_status && incoming.closed != current.closed {
         account.closed = incoming.closed;
         changes.push("账户状态");
@@ -330,7 +347,7 @@ pub(super) fn preview(bytes: &[u8], accounts: &[Account]) -> Res<Vec<ImportLine>
             .or_default()
             .push(account);
     }
-    let mut header: Option<[Option<usize>; 7]> = None;
+    let mut header: Option<[Option<usize>; 8]> = None;
     let mut lines = Vec::<ImportLine>::new();
     let mut groups = HashMap::<_, Vec<usize>>::new();
     for (index, row) in sheet.rows().enumerate() {
@@ -342,7 +359,7 @@ pub(super) fn preview(bytes: &[u8], accounts: &[Account]) -> Res<Vec<ImportLine>
                 .is_some_and(|s| !s.is_empty())
         };
         let Some(cols) = header else {
-            let mut cols = [None; 7];
+            let mut cols = [None; 8];
             let mut repeated = false;
             for (j, v) in row.iter().enumerate() {
                 if let Some(k) = column(v) {
@@ -390,6 +407,13 @@ pub(super) fn preview(bytes: &[u8], accounts: &[Account]) -> Res<Vec<ImportLine>
                     account: cells[3].to_string(),
                     currency: cells[4].to_string(),
                     note: cells[6].to_string(),
+                    aliases: cells[7]
+                        .to_string()
+                        .split(['；', ';', '，', ',', '\n'])
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
                     ..Default::default()
                 },
             }),
@@ -457,23 +481,24 @@ mod tests {
     fn template_and_ledger_round_trip() {
         let bytes = template().unwrap();
         let blank = sheet(bytes.clone(), "账户台账");
-        assert_eq!(blank.get_size(), (1, 7));
-        for (i, (title, _)) in COLUMNS[..7].iter().enumerate() {
+        assert_eq!(blank.get_size(), (1, 8));
+        for (i, (title, _)) in COLUMNS[..8].iter().enumerate() {
             assert_eq!(blank[(0, i)], *title);
         }
         assert!(preview(&bytes, &[]).is_err());
         if let Some(path) = std::env::var_os("BANKDESK_LITE_TEMPLATE") {
             std::fs::write(path, &bytes).unwrap();
         }
-        let old = account();
+        let mut old = account();
+        old.aliases = vec!["TEST123456".into(), "00005888".into()];
         let accounts = [old.clone()];
         let bytes = ledger(&accounts).unwrap();
         let data = sheet(bytes.clone(), "账户台账");
-        assert_eq!(data.get_size(), (2, 10));
+        assert_eq!(data.get_size(), (2, 11));
         assert_eq!(data[(1, 3)], old.account.as_str());
         assert_eq!(data[(1, 5)], "已销户");
         assert_eq!(data[(1, 6)], "=literal");
-        assert_eq!(data[(1, 9)], "2026-11");
+        assert_eq!(data[(1, 10)], "2026-11");
         let line = &preview(&bytes, &accounts).unwrap()[0];
         assert_eq!(line.kind, "duplicate");
         assert_eq!(line.account, old);
@@ -631,6 +656,7 @@ mod tests {
         assert!(without_link[(1, 0)].is_empty() && without_link[(1, 3)].is_empty());
         assert_eq!(without_link[(1, 4)].as_f64(), Some(0.0));
         let receipt = Collection {
+            month_end: "月末待核实".into(),
             account_id: id,
             expected: true,
             received: true,
@@ -638,7 +664,8 @@ mod tests {
             reason: "缺少余额".into(),
         };
         let list = sheet(checklist(&[receipt], &accounts).unwrap(), "月度收件清单");
-        assert_eq!(list.get_size(), (2, 8));
+        assert_eq!(list.get_size(), (2, 9));
+        assert_eq!(list[(1, 8)], "月末待核实");
         assert_eq!(list[(1, 0)], "示例公司");
         assert_eq!(list[(1, 2)], accounts[0].account.as_str());
         assert_eq!(list[(1, 4)], "本月应收");

@@ -103,6 +103,9 @@ pub fn discover(root: &Path) -> Res<Vec<Doc>> {
 }
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Pages {
+    #[cfg(feature = "lite")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ocr_profiles: Vec<(usize, String)>,
     pub texts: Vec<String>,
     pub sheets: Vec<String>,
     pub scanned: Vec<usize>,
@@ -164,23 +167,95 @@ pub fn excel(b: &[u8]) -> Res<Pages> {
     }
     Ok(out)
 }
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Reading,
+    Ocr,
+    Saving,
+}
+
+/// The worker emits page numbers only. Original text stays in the final result.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Progress {
+    pub stage: Stage,
+    pub page: usize,
+    pub total: usize,
+}
+
 pub fn extract(d: &Doc, resources: &Path) -> Res<Pages> {
+    extract_reporting(d, resources, |_| {})
+}
+
+pub(crate) fn extract_reporting(
+    d: &Doc,
+    resources: &Path,
+    mut report: impl FnMut(Progress),
+) -> Res<Pages> {
     let b = bytes(d)?;
+    #[cfg(feature = "lite")]
+    if crate::lite::is_html(&d.path) {
+        return Ok(Pages {
+            texts: vec![crate::lite::html_text(&b)?],
+            ..Default::default()
+        });
+    }
     if d.path.to_lowercase().ends_with(".xlsx") {
         return excel(&b);
     }
     let mut out = Pages::default();
     let ocr_dir = resources.join("ocr");
-    out.texts = pdf::read(resources, &b, None, |page, p| {
+    out.texts = pdf::read_counted(resources, &b, None, |page, p, total| {
+        report(Progress {
+            stage: Stage::Reading,
+            page: p,
+            total,
+        });
         let raw = page.text(d.kind == "bank")?;
-        if raw.chars().filter(char::is_ascii_digit).count() >= 5 && !raw.contains('\u{fffd}') {
+        #[cfg(feature = "lite")]
+        let digits = raw
+            .chars()
+            .filter(|c| crate::lite::scripts::is_digit(*c))
+            .take(5)
+            .count();
+        #[cfg(not(feature = "lite"))]
+        let digits = raw.chars().filter(char::is_ascii_digit).count();
+        if digits >= 5 && !raw.contains('\u{fffd}') {
             return Ok(raw);
         }
         out.scanned.push(p);
-        match page
+        report(Progress {
+            stage: Stage::Ocr,
+            page: p,
+            total,
+        });
+        #[cfg(feature = "lite")]
+        let result = {
+            let profile = crate::lite::scripts::profile(&d.ocr_profile)?;
+            let result = page
+                .render(200.)
+                .and_then(|image| ocr_engine::recognize_profile(&image, &ocr_dir, profile));
+            if profile != "auto" {
+                match &result {
+                    Err(e) => return Err(format!("第 {p} 页使用指定模型失败，已保留原结果。{e}")),
+                    Ok((s, _)) if s.trim().is_empty() => {
+                        return Err(format!("第 {p} 页指定模型未读到文字，已保留原结果"))
+                    }
+                    _ => {}
+                }
+            }
+            result.map(|(s, model)| {
+                if !s.trim().is_empty() {
+                    out.ocr_profiles.push((p, model));
+                }
+                s
+            })
+        };
+        #[cfg(not(feature = "lite"))]
+        let result = page
             .render(200.)
-            .and_then(|image| ocr::recognize(&image, &ocr_dir))
-        {
+            .and_then(|image| ocr::recognize(&image, &ocr_dir));
+        match result {
             Ok(s) if !s.trim().is_empty() => Ok(s),
             other => {
                 out.warnings
@@ -262,12 +337,23 @@ pub fn rows(doc: &mut Doc, idx: usize, month: &str, pg: Res<Pages>, rules: &Rule
     }
     records
 }
-pub fn worker() {
+pub fn worker(progress: bool) {
     let result = (|| -> Res<Pages> {
         let mut s = String::new();
         std::io::stdin().read_to_string(&mut s).map_err(err)?;
         let (d, dir): (Doc, PathBuf) = serde_json::from_str(&s).map_err(err)?;
-        extract(&d, &dir)
+        if progress {
+            // Records terminated by LF are telemetry. The final Ok/Err JSON is
+            // written without LF, just like the original single-result protocol.
+            let mut out = std::io::stdout().lock();
+            extract_reporting(&d, &dir, |event| {
+                if let Ok(line) = serde_json::to_string(&event) {
+                    let _ = writeln!(out, "{line}").and_then(|_| out.flush());
+                }
+            })
+        } else {
+            extract(&d, &dir)
+        }
     })();
     let _ = std::io::stdout().write_all(&serde_json::to_vec(&result).unwrap());
 }

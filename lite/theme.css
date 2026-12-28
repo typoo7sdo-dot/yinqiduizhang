@@ -443,7 +443,8 @@ small {
 .status.ready {
   color: var(--green);
 }
-.status.excluded {
+.status.excluded,
+.status.history {
   color: var(--muted);
 }
 .row-actions {
@@ -489,15 +490,91 @@ small {
   border-radius: 8px;
   padding: 14px;
 }
-.import-progress {
-  padding-block: 16px 4px;
+.import-dialog .batch-progress {
+  flex-wrap: wrap;
+  margin: 18px 0 4px;
 }
-.import-progress .ant-progress {
-  margin-block: 12px;
+.import-dialog .current-file {
+  margin-top: 16px;
+  padding: 16px 18px;
+  background: #f2f7f4;
+  border-radius: 9px;
+}
+.import-dialog .file-name {
+  align-items: flex-start;
+  color: var(--muted);
+}
+.import-dialog .file-name svg {
+  margin-top: 3px;
+}
+.import-dialog .file-status {
+  margin-top: 14px;
+  color: var(--green);
+  font-size: 16px;
+  font-weight: 600;
+}
+.import-dialog .file-status svg {
+  animation: turn-file 1.5s linear infinite;
+}
+@keyframes turn-file {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .import-dialog .file-status svg {
+    animation: none;
+  }
+}
+.import-dialog .file-times {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.import-dialog .file-times b {
+  color: var(--ink);
+  font-weight: 600;
+  margin-left: 3px;
+}
+.import-dialog .import-controls {
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+.import-dialog .import-controls .ant-btn-text {
+  padding-inline: 0;
 }
 .note-list {
   max-height: 42vh;
   overflow: auto;
+}
+.import-summary {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  background: var(--tint);
+  color: var(--green);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.import-summary b {
+  font: 600 18px var(--digits);
+  margin-inline: 2px;
+}
+.result-tools {
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.result-tools .list-tabs {
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.result-tools .ant-input-affix-wrapper {
+  width: 184px;
+}
+.note-list .break {
+  min-width: 0;
+}
+.note-list .status {
+  flex: none;
 }
 .note-list > div + div {
   padding-top: 10px;
@@ -621,6 +698,14 @@ small {
   }
   .list-tabs {
     gap: 16px;
+  }
+  .filters .list-tabs {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .filters .query {
+    flex-shrink: 0;
   }
   .records .state-col {
     width: 100px;

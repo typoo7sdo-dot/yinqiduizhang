@@ -11,6 +11,8 @@ import {
   FileSpreadsheet,
   Files,
   FolderOpen,
+  History,
+  RefreshCw,
   MoreHorizontal,
   Plus,
   RotateCcw,
@@ -26,6 +28,8 @@ import {
   status,
   summary,
   labelPage,
+  recognition,
+  sourceLabel,
   monthLabel,
   includesQuery,
   balanceText,
@@ -38,6 +42,7 @@ const filters = [
   ["pending", "待复核"],
   ["missing", "未收到"],
   ["ready", "已完成"],
+  ["history", "历史日结"],
   ["excluded", "已排除"],
 ] as const;
 type Filter = (typeof filters)[number][0];
@@ -81,8 +86,13 @@ export function Empty({ desk }: { desk: Desk }) {
     <section className="empty">
       <StatementArt />
       <h1>导入银行对账单</h1>
-      <p>从 PDF、扫描版 PDF 或 Excel 中提取开户行、账号、余额和日期。</p>
+      <p>本机离线识别多语种对账单，支持 PDF、扫描件、Excel 和日结网页。</p>
       {importActions(desk, true)}
+      {desk.hasResult && (
+        <Button type="link" onClick={desk.openResult}>
+          上次导入结果
+        </Button>
+      )}
       <div className="learn-hint">
         <button
           className="line"
@@ -101,13 +111,15 @@ export function Empty({ desk }: { desk: Desk }) {
 function StateLabel({ row: r }: { row: Entry }) {
   const s = status(r);
   const [Icon, label] =
-    s === "excluded"
-      ? ([CircleMinus, "已排除"] as const)
-      : s === "pending"
-        ? ([AlertCircle, r.conflict ? "有冲突" : "待复核"] as const)
-        : r.status === "confirmed"
-          ? ([CheckCheck, "已确认"] as const)
-          : ([CircleCheck, r.matched ? "已匹配" : "已识别"] as const);
+    s === "history"
+      ? ([History, "历史日结"] as const)
+      : s === "excluded"
+        ? ([CircleMinus, "已排除"] as const)
+        : s === "pending"
+          ? ([AlertCircle, r.conflict ? "有冲突" : "待复核"] as const)
+          : r.status === "confirmed"
+            ? ([CheckCheck, "已确认"] as const)
+            : ([CircleCheck, r.matched ? "已匹配" : "已识别"] as const);
   return (
     <span
       className={"status " + s}
@@ -189,15 +201,18 @@ function RowActions({
   disabled,
   open,
   change,
+  reparse,
   move,
 }: {
   row: Entry;
   disabled: boolean;
   open: OpenRecord;
   change: ReturnType<typeof useRecordAction>;
+  reparse: Desk["reparse"];
   move: (r: Entry) => void;
 }) {
   const excluded = status(row) === "excluded";
+  const history = status(row) === "history";
   return (
     <div className="row-actions">
       <Button
@@ -215,7 +230,16 @@ function RowActions({
         placement="bottomRight"
         menu={{
           items: [
-            ...(excluded
+            ...(!excluded && !history
+              ? [
+                  {
+                    key: "reparse",
+                    label: "重新识别整份原件",
+                    icon: <RefreshCw size={15} />,
+                  },
+                ]
+              : []),
+            ...(excluded || history
               ? []
               : [
                   {
@@ -250,6 +274,7 @@ function RowActions({
           ],
           onClick: ({ key }) => {
             if (key === "append") open(row, true);
+            else if (key === "reparse") void reparse(row.source, row.file);
             else if (key === "move") move(row);
             else if (key === "remove" || key === "exclude" || key === "restore")
               void change(key, row);
@@ -287,7 +312,9 @@ export function Ledger({ data, desk, open }: GridProps) {
       ? []
       : data.rows.filter(
           (r) =>
-            (active === "all" || status(r) === active) &&
+            (active === "all"
+              ? status(r) !== "history"
+              : status(r) === active) &&
             includesQuery(
               query,
               r.account,
@@ -295,10 +322,13 @@ export function Ledger({ data, desk, open }: GridProps) {
               r.file,
               r.bank,
               r.raw_bank || "",
+              recognition([r]),
               r.date,
               r.currency,
               accounts.get(r.matched)?.short_name || "",
               accounts.get(r.matched)?.company || r.company || "",
+              ...(r.identifiers || []),
+              ...(accounts.get(r.matched)?.aliases || []),
             ),
         );
   const busy = !!desk.busy;
@@ -375,7 +405,7 @@ export function Ledger({ data, desk, open }: GridProps) {
         <div className="filters split">
           <div className="list-tabs" role="group" aria-label="按状态筛选">
             {filters
-              .filter(([k]) => k !== "excluded" || count[k])
+              .filter(([k]) => !["excluded", "history"].includes(k) || count[k])
               .map(([k, name]) => (
                 <button
                   key={k}
@@ -397,7 +427,7 @@ export function Ledger({ data, desk, open }: GridProps) {
             placeholder={
               active === "missing"
                 ? "搜索单位、开户行或账号"
-                : "搜索单位、开户行、账号或原件"
+                : "搜索账号、原件或语种等"
             }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -478,6 +508,17 @@ export function Ledger({ data, desk, open }: GridProps) {
                     </td>
                     <td className="date-cell">
                       {r.date || <span className="missing">待核实</span>}
+                      {r.month_end && r.status !== "history" && (
+                        <small
+                          className={
+                            /待|缺|不连续|冲突/.test(r.month_end)
+                              ? "missing"
+                              : ""
+                          }
+                        >
+                          {r.month_end}
+                        </small>
+                      )}
                       {r.date && r.date.slice(0, 7) !== data.month && (
                         <small
                           className={
@@ -496,10 +537,12 @@ export function Ledger({ data, desk, open }: GridProps) {
                         className="source-link"
                         onClick={() => open(r)}
                         disabled={busy}
-                        title={r.file}
+                        title={[r.file, recognition([r])]
+                          .filter(Boolean)
+                          .join("\n")}
                       >
                         <span className="truncate">{r.file}</span>
-                        <small>{labelPage(r)}</small>
+                        <small className="truncate">{sourceLabel(r)}</small>
                       </button>
                     </td>
                     <td>
@@ -509,6 +552,7 @@ export function Ledger({ data, desk, open }: GridProps) {
                       <RowActions
                         open={open}
                         row={r}
+                        reparse={desk.reparse}
                         disabled={busy}
                         change={change}
                         move={move}
@@ -518,7 +562,7 @@ export function Ledger({ data, desk, open }: GridProps) {
                 ))}
               </tbody>
             </table>
-            {!count.all && !query ? (
+            {!count.all && !query && active !== "history" ? (
               <div className="no-rows">
                 <h2>导入银行对账单</h2>
                 <span>
@@ -556,6 +600,16 @@ export function Ledger({ data, desk, open }: GridProps) {
               : "显示 " + rows.length + " 条"}
           </span>
           <div className="actions">
+            {desk.hasResult && (
+              <Button
+                type="link"
+                size="small"
+                disabled={busy}
+                onClick={desk.openResult}
+              >
+                上次导入结果
+              </Button>
+            )}
             <Button
               type="text"
               size="small"
@@ -581,7 +635,7 @@ export function Ledger({ data, desk, open }: GridProps) {
               disabled={busy}
               icon={<X size={15} />}
               onClick={() => change("clear")}
-              hidden={active === "missing" || !count.all}
+              hidden={active === "missing" || !data.rows.length}
             >
               清空本月记录
             </Button>

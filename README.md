@@ -6,15 +6,19 @@
 
 [技术文档](docs/技术文档.md) · [系统架构图](docs/系统架构图.svg) · [数据与接口参考](docs/数据与接口参考.md) · [AGENTS.md](AGENTS.md)
 
-## 对账单助手 · 轻量版 0.3.1
+## 对账单助手 · 轻量版 0.5.1
+
+[下载轻量版 0.5.1](https://github.com/typoo7sdo-dot/yinqiduizhang/releases/tag/lite-v0.5.1) · [Windows x64 离线安装包](https://github.com/typoo7sdo-dot/yinqiduizhang/releases/download/lite-v0.5.1/BankDesk-Lite-0.5.1-windows-x64-setup.exe) · [免安装 ZIP](https://github.com/typoo7sdo-dot/yinqiduizhang/releases/download/lite-v0.5.1/BankDesk-Lite-0.5.1-windows-x64-portable.zip) · [整体技术报告与五张架构及流程图](docs/lite-0.5.1/README.md)
+
+轻量版增加多语言对账单识别、扫描文字类型选择、同版式字段学习和日结连续性检查。批量导入时可查看 PDF 逐页进度、总用时及当前 PDF 的预计剩余时间，支持跳过当前文件或停止后续导入。旧版图解中的布局可能与本版略有不同。
 
 第一次使用，请把 [Word 新手图解](docs/新手练习/先看这里_对账单助手新手图解.docx) 和 [练习对账单](docs/新手练习/练习对账单.xlsx) 下载到同一文件夹。按前 5 页新建「对账练习」项目，选择 2026 年 11 月，导入练习表。导出后应看到 1 条记录，余额为 9,043.50。练习数据均为虚构，请勿导入正式项目。
 
-轻量版单独启动，只处理银行对账单。账户台账支持自动建档、手工维护、XLSX 预览导入和手动标记已销户。选好月份后可批量导入 PDF、扫描件或 XLSX，也可将文件放在当月「01_银行对账单」后扫描新增。在应收清单中按账户核对缺件。日常 Excel 保留「开户行、账号、余额、日期」四列，另可导出六列明细、月度收件清单与完整台账。
+轻量版单独启动，只处理银行对账单。账户台账支持自动建档、手工维护、XLSX 预览导入和手动标记已销户。选好月份后可批量导入文字或扫描 PDF、XLSX 及已支持的网页日结单，也可将文件放在当月「01_银行对账单」后扫描新增。在应收清单中按账户核对缺件。日常 Excel 保留「开户行、账号、余额、日期」四列，另可导出六列明细、月度收件清单与完整台账。
 
-复核时可在候选账户和选中结果中核对开户单位与币种。0.3.1 可直接打开 0.3.0 项目。首次打开 0.2.0 和 0.2.1 项目时，程序会先备份原数据库及项目说明，再升级项目格式。完整版和轻量版各自管理独立的项目与数据库。
+复核时可在候选账户和选中结果中核对开户单位与币种。0.5.1 可直接打开 0.3.0、0.3.1、0.4.0 和 0.5.0 项目。首次打开 0.2.0 和 0.2.1 项目时，程序会先备份原数据库及项目说明，再升级项目格式。完整版和轻量版各自管理独立的项目与数据库。
 
-[轻量版使用说明](docs/轻量版使用说明.md) · [技术文档](docs/轻量版技术文档.md) · [技术架构图](docs/轻量版技术架构图.svg) · [轻量版维护指南](lite/AGENTS.md)
+[轻量版使用说明](docs/轻量版使用说明.md) · [技术文档](docs/轻量版技术文档.md) · [技术架构图](docs/轻量版技术架构图.svg) · [识别实现详解](docs/轻量版识别技术文档.md) · [回归报告](docs/轻量版0.5.1识别回归报告.md) · [轻量版维护指南](lite/AGENTS.md)
 
 Windows 下使用 `npm run dev:lite` 调试，`npm run dist:lite` 生成免安装版，`npm run dist:lite -- --installer` 同时生成 NSIS 离线安装包。运行 `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --features lite lite::` 验证业务逻辑，界面测试先运行 `npm run build:lite`，再运行 `node scripts/lite-smoke.mjs`。
 

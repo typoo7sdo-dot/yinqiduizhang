@@ -129,7 +129,14 @@ pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
     let mut weak = BTreeSet::new();
     let mut incompatible = false;
     for account in accounts {
-        if !raw.is_empty() && norm(&account.account) == raw {
+        let other = |id: &str| account.aliases.iter().any(|v| norm(v) == norm(id));
+        let alias = (!raw.is_empty() && other(&raw))
+            || row
+                .identifiers
+                .iter()
+                .filter(|id| !id.trim().is_empty())
+                .any(|id| norm(&account.account) == norm(id) || other(id));
+        if (!raw.is_empty() && norm(&account.account) == raw) || alias {
             if compatible(row, account) {
                 direct.insert(account.id.clone());
             } else {
@@ -178,7 +185,7 @@ pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
         if !account.bank.is_empty() {
             row.bank.clone_from(&account.bank);
         }
-        if learned.contains(id) {
+        if learned.contains(id) || account.aliases.iter().any(|v| norm(v) == raw) {
             row.issues.retain(|msg| msg != ALIASES)
         }
     } else {

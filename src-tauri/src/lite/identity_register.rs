@@ -88,6 +88,13 @@ impl Book {
             &e.raw.raw_bank
         });
         r.account_issue.clear();
+        r.source_company.clone_from(&e.raw.company);
+        if !reviewed {
+            self.learned_values(&mut r);
+        }
+        r.learnable = !r.anchors.is_empty();
+        r.anchors.clear();
+        r.template_ids.clear();
         if !reviewed {
             infer::suggest(&mut r, &self.accounts, &self.rules);
             if let Some(reason) = r.issues.iter().find(|msg| unsafe_identity(msg)).cloned() {

@@ -35,6 +35,7 @@ export function matches(a: Account, query: string) {
     a.account,
     a.currency,
     a.note,
+    ...(a.aliases || []),
   );
 }
 
@@ -68,7 +69,7 @@ export function useAccountFilters(accounts: Account[]) {
         aria-label="搜索账户"
         value={query}
         onChange={(e) => search(e.target.value)}
-        placeholder="搜索单位、账号或备注"
+        placeholder="搜索单位、账号、IBAN 或备注"
       />
       <Select
         showSearch
@@ -180,6 +181,14 @@ export function AccountTable({
               <td>{a.bank || <span className="missing">待补开户行</span>}</td>
               <td>
                 <strong className="acct-cell">{a.account}</strong>
+                {!!a.aliases?.length && (
+                  <details className="aliases-list">
+                    <summary>其他账号 · {a.aliases.length}</summary>
+                    {a.aliases.map((id) => (
+                      <small key={id}>{id}</small>
+                    ))}
+                  </details>
+                )}
                 {a.closed && <small>已销户</small>}
               </td>
               <td>{a.currency || "—"}</td>
@@ -206,7 +215,22 @@ export function Delivery({ receipt }: { receipt?: Collection }) {
         )}
         {receipt?.pending && <small className="missing">待复核</small>}
       </td>
-      <td>{receipt?.reason || "—"}</td>
+      <td>
+        {receipt?.month_end && (
+          <div
+            className={
+              /待|缺|不连续|冲突/.test(receipt.month_end) ? "missing" : ""
+            }
+          >
+            {receipt.month_end}
+          </div>
+        )}
+        {receipt?.reason && receipt.reason !== receipt.month_end ? (
+          <small>{receipt.reason}</small>
+        ) : (
+          !receipt?.month_end && "—"
+        )}
+      </td>
     </>
   );
 }

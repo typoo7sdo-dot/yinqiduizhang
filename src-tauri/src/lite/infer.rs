@@ -16,8 +16,12 @@ macro_rules! rx {
         &*RE
     }};
 }
+mod europe;
 mod identity;
+mod international;
+pub(super) mod polyglot;
 mod reading;
+pub(crate) mod regional;
 #[cfg(test)]
 mod tests;
 
@@ -90,24 +94,102 @@ pub(super) fn extract(doc: &Doc, pages: &Pages) -> Res<Vec<Row>> {
     }
     let excel = !pages.sheets.is_empty() || doc.path.to_ascii_lowercase().ends_with(".xlsx");
     let mut out = vec![];
-    if excel {
+    let html = crate::lite::is_html(&doc.path);
+    if !excel && !html && pages.texts.iter().any(|p| other(p)) {
+        return Ok(out);
+    }
+    let specialized = (!excel)
+        .then(|| regional::parse(&pages.texts, false, html))
+        .flatten()
+        .or_else(|| {
+            (!excel && !html)
+                .then(|| europe::parse(&pages.texts))
+                .flatten()
+        })
+        .or_else(|| {
+            (!excel && !html)
+                .then(|| polyglot::parse(&pages.texts, false))
+                .flatten()
+        });
+    if let Some(records) = specialized {
+        out = records;
+    } else if html {
+        // Never treat arbitrary saved web pages as financial evidence.
+        return Ok(out);
+    } else if excel {
         for (i, text) in pages.texts.iter().enumerate() {
             if text.trim().is_empty() || other(text) {
                 continue;
             }
-            if let Some(rows) = reading::table(text, i + 1) {
+            if let Some(mut records) = regional::parse(std::slice::from_ref(text), true, false)
+                .or_else(|| polyglot::parse(std::slice::from_ref(text), true))
+            {
+                for r in &mut records {
+                    r.page = i + 1;
+                    r.end_page = i + 1;
+                }
+                out.extend(records);
+            } else if let Some(rows) = reading::table(text, i + 1) {
                 out.extend(rows);
-            } else if statement_text(text) {
-                out.extend(read(std::slice::from_ref(text), i, true));
+            } else if statement_text(text) || international::likely(text) || polyglot::likely(text)
+            {
+                out.extend(read(&[international::translate(text)], i, true));
             }
         }
-    } else if !pages.texts.iter().any(|p| other(p))
-        && (pages.texts.iter().any(|p| statement_text(p)) || !pages.scanned.is_empty())
+    } else if pages
+        .texts
+        .iter()
+        .any(|p| statement_text(p) || international::likely(p) || polyglot::likely(p))
+        || !pages.scanned.is_empty()
     {
-        out = read(&pages.texts, 0, false);
+        let adapted: Vec<_> = pages
+            .texts
+            .iter()
+            .map(|p| international::translate(p))
+            .collect();
+        out = read(&adapted, 0, false);
     }
+    let one = out.len() == 1;
+    let mut languages = std::collections::HashMap::new();
     for r in &mut out {
+        if r.page == 0 || r.end_page < r.page || r.end_page > pages.texts.len() {
+            return Err("识别页码超出原件范围".into());
+        }
+        if r.raw_account.is_empty() {
+            r.raw_account.clone_from(&r.account)
+        }
+        if r.raw_bank.is_empty() {
+            r.raw_bank.clone_from(&r.bank)
+        }
         let range = r.page..=r.end_page;
+        let texts = &pages.texts[r.page - 1..r.end_page];
+        let language = languages.entry((r.page, r.end_page)).or_insert_with(|| {
+            let sample = texts
+                .iter()
+                .flat_map(|s| s.lines())
+                .take(90)
+                .map(|line| line.chars().take(260).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n");
+            polyglot::detect(&sample)
+        });
+        if r.language.is_empty() {
+            r.language = (*language).to_owned();
+        }
+        r.ocr_profile = super::scripts::summarize_ocr(&pages.ocr_profiles, range.clone());
+        if r.format.is_empty() {
+            let lines: Vec<&str> = texts.iter().flat_map(|p| p.lines()).take(80).collect();
+            let title = r.format_name.clone();
+            identity::describe(r, &lines, &[], excel);
+            if !title.is_empty() {
+                r.format_name = title;
+            }
+        }
+        if one {
+            r.anchors = super::learning::capture(texts);
+        }
+        international::guard(r, texts);
+
         if pages.scanned.iter().any(|p| range.contains(p)) {
             add(
                 &mut r.issues,

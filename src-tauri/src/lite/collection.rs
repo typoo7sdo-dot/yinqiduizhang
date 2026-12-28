@@ -30,6 +30,7 @@ pub(super) fn register_dirs(root: &Path) -> Res<PathBuf> {
 
 #[derive(Default, Serialize)]
 pub struct Collection {
+    pub month_end: String,
     pub account_id: String,
     pub expected: bool,
     pub received: bool,
@@ -227,7 +228,7 @@ impl Library {
                 if let Some(i) = index {
                     accounts[i].used = true;
                 }
-                if r.status == "excluded" {
+                if matches!(r.status.as_str(), "excluded" | "history") {
                     continue;
                 }
                 if let Some(hint) = hints.get(&r.source) {
@@ -296,6 +297,10 @@ impl Library {
                 if active {
                     let item = &mut receipts[i];
                     item.received = true;
+                    if item.month_end.is_empty() || r.status == "pending" || !r.conflict.is_empty()
+                    {
+                        item.month_end.clone_from(&r.month_end);
+                    }
                     if !r.conflict.is_empty() {
                         item.issue(&r.conflict);
                     }
@@ -332,6 +337,17 @@ impl Library {
     }
 
     pub(super) fn verify_digest(&self, db: &Connection, row: &Row) -> Res<()> {
+        for source in &row.contributors {
+            self.verify_digest(
+                db,
+                &Row {
+                    source: source.clone(),
+                    file: "历史日结单".into(),
+                    ..Default::default()
+                },
+            )
+            .map_err(|_| "日结单链中的原件缺失或已变更，请核对历史日结".to_string())?;
+        }
         let path = self.archived(db, &row.source)?;
         let mut hasher = blake3::Hasher::new();
         fs::File::open(path)

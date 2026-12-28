@@ -37,7 +37,9 @@ mod desktop;
 fn main() {
     let mut args = std::env::args_os().skip(1);
     match args.next().and_then(|v| v.into_string().ok()).as_deref() {
-        Some("--worker") => engine::worker(),
+        Some("--worker") => engine::worker(
+            cfg!(feature = "lite") && args.next().is_some_and(|arg| arg == "--progress"),
+        ),
         #[cfg(not(feature = "desktop"))]
         Some("--restore-original") => {
             if let Err(message) = changes::restore_original(args.collect()) {

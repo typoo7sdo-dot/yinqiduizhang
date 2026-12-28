@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { App } from "antd";
+import { App, Select } from "antd";
+import { FileRead, type ImportProgress } from "./file-read";
 import {
   errorText,
   monthLabel,
+  ocrProfiles,
+  recognition,
   summary,
   type Change,
   type Home,
@@ -14,8 +17,8 @@ import {
   type RegisterPreview,
   type ImportSummary,
   type OpenTarget,
+  type OcrProfile,
   type PickMode,
-  type Progress,
   type Snapshot,
 } from "./model";
 
@@ -27,8 +30,9 @@ export function useDesk() {
   const [data, setData] = useState<Snapshot>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [progress, setProgress] = useState<Progress>();
+  const [progress, setProgress] = useState<ImportProgress>();
   const [result, setResult] = useState<ImportSummary>();
+  const [showResult, setShowResult] = useState(false);
   const [receipt, setReceipt] = useState<ExportResult>();
   const stop = useRef(false);
   const locked = useRef(false);
@@ -63,6 +67,7 @@ export function useDesk() {
   async function activate(next: Home) {
     setData(undefined);
     setResult(undefined);
+    setShowResult(false);
     setReceipt(undefined);
     setError("");
     setHome(next);
@@ -179,18 +184,98 @@ export function useDesk() {
       return update(next);
     });
 
+  async function reparse(source: string, file: string) {
+    if (!data || !scope || locked.current) return;
+    const sameFile = data.rows.filter((row) => row.source === source);
+    if (!sameFile.length) return;
+    // A single protected row blocks replacement of the whole file.
+    // Rust repeats this check against the saved entries and revision.
+    if (
+      sameFile.some(
+        (row) =>
+          row.status === "confirmed" ||
+          row.status === "excluded" ||
+          row.id.startsWith("manual:"),
+      )
+    ) {
+      modal.info({
+        title: "已保留人工处理结果",
+        content: (
+          <>
+            <p className="break">{file}</p>
+            <p>这份原件含已确认、手工补录或已排除的记录，不能整份重新识别。</p>
+          </>
+        ),
+        okText: "知道了",
+      });
+      return;
+    }
+    const pdf = /\.pdf$/i.test(file);
+    const prior = recognition(sameFile);
+    let ocrProfile: OcrProfile = "auto";
+    const proceed = await modal.confirm({
+      title: "重新识别整份原件",
+      width: 504,
+      content: (
+        <>
+          <p className="break">
+            <bdi>{file}</bdi> · 共 {sameFile.length} 条记录
+          </p>
+          {prior && <p className="small">原识别结果　{prior}</p>}
+          {pdf && (
+            <div className="ocr-choice">
+              <label htmlFor="ocr-profile">扫描页文字类型</label>
+              <Select<OcrProfile>
+                id="ocr-profile"
+                defaultValue="auto"
+                options={[...ocrProfiles]}
+                onChange={(value) => {
+                  ocrProfile = value;
+                }}
+              />
+              <small>
+                仅用于扫描页，文字层仍按原文读取。部分特殊字符可能识别不准，请核对账号、金额和负号。
+              </small>
+            </div>
+          )}
+          <p>
+            本机离线处理，成功后替换整份文件中未确认的结果。有人工处理记录时会保留原结果。
+          </p>
+        </>
+      ),
+      okText: "确认重新识别",
+      cancelText: "取消",
+    });
+    if (proceed)
+      return run("正在重新识别", async () => {
+        const next = await invoke<Snapshot>("lite_reparse", {
+          ...scope,
+          rev: data.rev,
+          source,
+          ...(pdf && { ocrProfile }),
+        });
+        update(next);
+        const method = recognition(
+          next.rows.filter((r) => r.source === source),
+        );
+        void message.success(
+          ["已重新识别", method, "请核对最新结果"].filter(Boolean).join(" · "),
+        );
+      });
+  }
+
   const pick = (mode: PickMode) =>
     run(mode === "scan" ? "正在扫描" : "正在选择", async () => {
       if (!scope || !project || !data) return;
-      const files = await invoke<{ token: string; file: string }[]>(
-        "lite_pick",
-        { ...scope, mode },
-      );
+      const files = await invoke<
+        { token: string; file: string; skip?: string }[]
+      >("lite_pick", { ...scope, mode });
       if (!files.length) {
         if (mode === "scan") void message.info("当月原件目录没有新增对账单");
         return;
       }
       stop.current = false;
+      const startedAt = performance.now();
       const report: ImportSummary = {
         done: 0,
         total: files.length,
@@ -198,37 +283,85 @@ export function useDesk() {
         notes: [],
       };
       try {
-        for (const { token, file } of files) {
+        for (const { token, file, skip } of files) {
           if (stop.current) break;
+          const current = new FileRead(file, { ...scope, token });
           setProgress({
-            file,
+            current,
+            startedAt,
             done: report.done,
             total: report.total,
             added: report.added,
             pausing: false,
           });
           try {
-            const note = await invoke<{ added: number; message: string }>(
-              "lite_read",
-              { ...scope, token },
-            );
+            const note = skip
+              ? { added: 0, message: skip, source: "" }
+              : await current.read();
             report.added += note.added;
-            if (note.message || !note.added)
-              report.notes.push({
-                file,
-                message: note.message || "未提取到新记录",
-              });
+            report.notes.push({
+              file,
+              added: note.added,
+              source: note.source,
+              kind: note.added ? "added" : "skipped",
+              message: note.message || (note.added ? "" : "未提取到新记录"),
+            });
           } catch (e) {
-            report.notes.push({ file, message: errorText(e) });
+            report.notes.push({
+              file,
+              kind: "failed",
+              added: 0,
+              message: errorText(e),
+            });
           }
           report.done++;
         }
+        for (const { file } of files.slice(report.done))
+          report.notes.push({
+            file,
+            kind: "stopped",
+            added: 0,
+            message: "已停止导入，可重新选择",
+          });
+        setProgress({
+          startedAt,
+          done: report.done,
+          total: report.total,
+          added: report.added,
+          pausing: stop.current,
+        });
         const next = await snapshot(project);
-        if (next) update(next);
+        if (next) {
+          update(next);
+          const prior = new Set(data.rows.map((r) => r.id));
+          const added = next.rows.filter((r) => !prior.has(r.id));
+          report.counts = summary(added);
+          const groups = new Map<string, Snapshot["rows"]>();
+          for (const row of added) {
+            const group = groups.get(row.source) || [];
+            group.push(row);
+            groups.set(row.source, group);
+          }
+          for (const note of report.notes) {
+            if (note.kind !== "added" || !note.source) continue;
+            const rows = groups.get(note.source) || [];
+            const byFile = summary(rows);
+            note.message = [
+              recognition(rows),
+              byFile.ready && "已完成 " + byFile.ready + " 条",
+              byFile.pending && "待复核 " + byFile.pending + " 条",
+              byFile.history && "历史日结 " + byFile.history + " 条",
+              note.message,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+          }
+        }
       } finally {
         setProgress(undefined);
       }
-      if (report.notes.length || report.done < report.total) setResult(report);
+      setResult(report);
+      if (report.total > 1 || !report.added) setShowResult(true);
       else
         void message.success(
           "已读取 " + report.done + " 份文件，新增 " + report.added + " 条记录",
@@ -301,14 +434,17 @@ export function useDesk() {
     pick,
     pause,
     apply,
+    reparse,
     progress,
-    result,
+    result: showResult ? result : undefined,
+    hasResult: !!result,
+    openResult: () => setShowResult(true),
     receipt,
     saveExcel,
     previewRegister,
     commitRegister,
     open,
-    closeResult: () => setResult(undefined),
+    closeResult: () => setShowResult(false),
     closeReceipt: () => setReceipt(undefined),
   };
 }

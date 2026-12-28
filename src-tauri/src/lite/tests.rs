@@ -204,6 +204,26 @@ fn no_duplicate_release_until_resolved_and_no_stale_source() -> Res<()> {
     )?;
     assert!(s.rows[1].conflict.is_empty());
     assert!(lib.export(s.rev, false).is_err());
+    // A resolved duplicate still needs a separate decision on a mid-month cutoff.
+    assert_eq!(s.rows[1].month_end, "月末待核实");
+    assert!(lib.export(s.rev, true).is_err());
+    let v = &s.rows[1];
+    let s = lib.action(
+        s.rev,
+        Action {
+            action: "review".into(),
+            id: v.id.clone(),
+            account: v.account.clone(),
+            bank: v.bank.clone(),
+            currency: v.currency.clone(),
+            date: v.date.clone(),
+            balance: v.balance.clone(),
+            confirm_end: true,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(s.rows[1].date, "2026-01-15");
+    assert_eq!(s.rows[1].month_end, "人工确认月末");
     assert_eq!(lib.export(s.rev, true)?.count, 1);
     let s = lib.action(
         s.rev,
@@ -866,5 +886,47 @@ fn v1_book_upgrade_backs_up_once_and_history_requires_consent() -> Res<()> {
     drop((lib, p));
     let _p = LiteProject::open(&root)?;
     assert_eq!(backups()?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn inventory_mixed_directories_and_reparse_transaction() -> Res<()> {
+    let temp = Temp::new()?;
+    let folder = temp.0.join("余额调节表和银行对账单");
+    fs::create_dir(&folder).map_err(err)?;
+    let file = fixture(&folder, "real", "0001234567", "0.00", "2026-11-30")?;
+    for name in ["余额调节表.pdf", "sample.zip", "daily.htm", "daily2.HTML"] {
+        fs::write(folder.join(name), b"sample").map_err(err)?;
+    }
+    let lib = LiteProject::create(&temp.0, "test")?.select("2026-11")?;
+    let files = store::inventory(&[folder], &lib.project.root)?;
+    assert_eq!(files.len(), 5);
+    assert_eq!(files.iter().filter(|(_, s)| s.is_empty()).count(), 3);
+    lib.read(&file, local)?;
+    let old = lib.snapshot()?;
+    let src = &old.rows[0].source;
+    assert!(lib.reparse(old.rev, src, |_| Err("test".into())).is_err());
+    assert_eq!(lib.snapshot()?.rev, old.rev);
+    let s = lib.reparse(old.rev, src, local)?;
+    assert_eq!(s.rows.len(), 1);
+    assert_eq!(s.accounts.len(), 1);
+    assert_eq!(s.rows[0].balance, "0.00");
+    assert!(lib.reparse(old.rev, src, |_| panic!("stale")).is_err());
+    let r = &s.rows[0];
+    let after = lib.action(
+        s.rev,
+        Action {
+            action: "review".into(),
+            id: r.id.clone(),
+            bank: r.bank.clone(),
+            currency: r.currency.clone(),
+            account: r.account.clone(),
+            balance: "1.00".into(),
+            date: r.date.clone(),
+            ..Default::default()
+        },
+    )?;
+    assert!(lib.reparse(after.rev, src, |_| panic!("reviewed")).is_err());
+    assert_eq!(lib.snapshot()?.rows[0].balance, "1.00");
     Ok(())
 }

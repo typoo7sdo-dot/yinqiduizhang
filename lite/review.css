@@ -30,6 +30,28 @@
   min-width: 0;
   color: white;
 }
+.preview-file .recognition-method {
+  margin-left: auto;
+  flex: none;
+  gap: 5px;
+  color: #bcf0dc;
+  font-size: 12px;
+}
+.ocr-choice {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  margin-block: 14px;
+  background: var(--paper);
+  border-radius: 8px;
+}
+.ocr-choice label {
+  font-weight: 600;
+}
+.ocr-choice small {
+  color: var(--muted);
+  font-size: 12px;
+}
 .preview-tools {
   padding: 8px 12px;
   color: white;
@@ -84,6 +106,7 @@
   text-align: center;
 }
 .paper-view pre {
+  unicode-bidi: plaintext;
   width: max-content;
   min-width: 100%;
   min-height: 100%;
@@ -204,6 +227,129 @@
 }
 .raw-account:hover {
   text-decoration: underline;
+}
+.teach-fields {
+  margin-top: 8px;
+}
+.teach-fields > button {
+  color: var(--green);
+  padding-block: 4px;
+}
+.teach-fields p {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.map-field {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 8px;
+  margin-block: 6px;
+}
+.map-field button {
+  border-radius: 5px;
+  text-align: left;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--paper);
+}
+.map-field button[aria-pressed="true"],
+.candidate-line button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.label-lines {
+  background: white;
+  min-height: 100%;
+  padding: 0 12px 12px;
+}
+.line-search {
+  position: sticky;
+  top: -16px;
+  padding-block: 12px;
+  margin-bottom: 4px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.line-search .line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.line-search .ant-input-affix-wrapper {
+  width: 164px;
+}
+.label-lines button[aria-pressed] {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  border-radius: 4px;
+  padding: 5px;
+  width: 100%;
+  text-align: left;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: Consolas, "Microsoft YaHei UI", monospace;
+}
+.label-lines button[aria-pressed] span:first-child {
+  user-select: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.label-lines button[aria-pressed] span[dir] {
+  text-align: start;
+}
+.label-lines button[aria-pressed]:hover {
+  background: var(--paper);
+}
+.label-lines button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--tint);
+}
+.preview-tools {
+  flex-wrap: wrap;
+}
+.daily-chain {
+  margin-top: 6px;
+  color: var(--green);
+  font-size: 13px;
+}
+.daily-chain summary {
+  cursor: pointer;
+}
+.daily-chain > div {
+  margin-top: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  max-height: 180px;
+  overflow: auto;
+}
+.daily-chain > div > * {
+  display: grid;
+  grid-template-columns: 82px 1fr 1fr;
+  padding: 6px;
+  gap: 6px;
+  width: 100%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.daily-chain > div > div {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+  color: var(--muted);
+}
+.daily-chain span:first-child {
+  text-align: left;
+}
+.daily-chain button:disabled,
+.daily-chain button:hover {
+  background: var(--tint);
+}
+.daily-chain button:disabled {
+  font-weight: bold;
+  cursor: default;
 }
 .values {
   display: grid;

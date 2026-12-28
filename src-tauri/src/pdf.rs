@@ -25,6 +25,16 @@ pub fn read<T>(
     one: Option<usize>,
     mut cb: impl FnMut(Page, usize) -> Result<T, String>,
 ) -> Result<Vec<T>, String> {
+    read_counted(dir, bytes, one, |page, p, _| cb(page, p))
+}
+
+/// Use the count from the already open document. Do not reopen a PDF to report progress.
+pub fn read_counted<T>(
+    dir: &Path,
+    bytes: &[u8],
+    one: Option<usize>,
+    mut cb: impl FnMut(Page, usize, usize) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
     let _lock = LOCK.lock().map_err(|_| "PDF 引擎已停止")?;
     unsafe {
         if LIB.get().is_none() {
@@ -55,7 +65,7 @@ pub fn read<T>(
                 return Err(format!("第 {p} 页无法加载"));
             }
             let _page = Handle(page, drop_page);
-            results.push(cb(Page(l, page), p)?);
+            results.push(cb(Page(l, page), p, n as usize)?);
         }
         Ok(results)
     }
@@ -106,6 +116,14 @@ impl Page<'_> {
             let bounds =
                 sym!(l,FPDFText_GetCharBox,(Ptr,i32,*mut f64,*mut f64,*mut f64,*mut f64)->i32);
             let loose_bounds = sym!(l,FPDFText_GetLooseCharBox,(Ptr,i32,*mut f32)->i32);
+            #[cfg(feature = "lite")]
+            let rotation = if loose {
+                sym!(l,FPDFPage_GetRotation,(Ptr)->i32)(self.1)
+            } else {
+                0
+            };
+            #[cfg(not(feature = "lite"))]
+            let rotation = 0;
             let text = load(self.1);
             if text.is_null() {
                 return Ok(String::new());
@@ -130,6 +148,13 @@ impl Page<'_> {
                 } else if bounds(text, i, &mut x, &mut b, &mut y, &mut h) == 0 {
                     continue;
                 }
+                // PDFium returns unrotated character boxes even on portrait pages stored sideways.
+                let (x, b, y, h) = match rotation {
+                    1 => (y, h, -b, -x),
+                    2 => (-b, -x, -h, -y),
+                    3 => (-h, -y, x, b),
+                    _ => (x, b, y, h),
+                };
                 glyphs.push((x, (h + y) / 2., b, c));
                 heights.push(h - y);
             }
@@ -163,6 +188,10 @@ impl Page<'_> {
                     edge = b
                 }
                 out.push('\n');
+            }
+            #[cfg(feature = "lite")]
+            if loose {
+                return Ok(crate::lite::scripts::pdf_order(out));
             }
             Ok(out)
         }

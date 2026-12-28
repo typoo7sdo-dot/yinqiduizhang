@@ -76,7 +76,7 @@ export function MissingAccounts({
   return (
     <AccountTable
       title="未收到对账单的账户"
-      captions={["收件状态", "异常原因"]}
+      captions={["收件状态", "月末状态 / 原因"]}
       accounts={accounts}
       cells={(a) => <Delivery receipt={missing.get(a.id)} />}
       empty={query ? "没有匹配的账户" : "清单内账户均已收到对账单"}
@@ -183,7 +183,7 @@ function Checklist({ data, desk, close }: Props & { close: () => void }) {
         title="本月应收清单"
         accounts={filtered}
         selection={selection}
-        captions={["收件状态", "异常原因"]}
+        captions={["收件状态", "月末状态 / 原因"]}
         cells={(a) => <Delivery receipt={lookup.get(a.id)} />}
         empty={
           data.accounts.length

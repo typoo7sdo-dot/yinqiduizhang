@@ -54,6 +54,10 @@ pub struct Record {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Doc {
+    /// Only set on the in-memory copy sent to the lightweight OCR worker.
+    #[cfg(feature = "lite")]
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ocr_profile: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pending_replace: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

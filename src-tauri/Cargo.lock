@@ -289,6 +289,7 @@ dependencies = [
  "blake3",
  "calamine",
  "chrono",
+ "encoding_rs",
  "image",
  "libloading 0.8.9",
  "ocr-engine",

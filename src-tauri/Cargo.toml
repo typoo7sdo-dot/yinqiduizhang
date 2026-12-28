@@ -8,12 +8,13 @@ default-run="bankdesk"
 default= ["desktop"]
 desktop= ["dep:tauri", "dep:tauri-build", "dep:rfd"]
 custom-protocol= ["tauri/custom-protocol"]
-lite = []
+lite = ["dep:encoding_rs"]
 
 [build-dependencies]
 tauri-build= {version="2",optional=true, features = [] }
 
 [dependencies]
+encoding_rs= {version="0.8",optional=true}
 ocr-engine= {path="../ocr-engine"}
 tauri= {version="2",optional=true, features = [] }
 rfd= {version="0.15",optional=true}

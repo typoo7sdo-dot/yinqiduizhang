@@ -18,12 +18,14 @@ use super::project::OUTPUT;
 #[derive(Serialize)]
 pub(crate) struct ReadResult {
     pub added: usize,
+    pub source: String,
     pub message: String,
 }
 impl ReadResult {
-    fn skip(message: &str) -> Self {
+    pub(super) fn skip(message: &str) -> Self {
         Self {
             added: 0,
+            source: String::new(),
             message: message.into(),
         }
     }
@@ -63,6 +65,18 @@ fn blocked(name: &str) -> bool {
 }
 
 pub(crate) fn selected_files(roots: &[PathBuf], library: &Path) -> Res<Vec<PathBuf>> {
+    let files: Vec<_> = inventory(roots, library)?
+        .into_iter()
+        .filter(|(_, why)| why.is_empty())
+        .map(|(p, _)| p)
+        .collect();
+    if files.is_empty() && !roots.is_empty() && !roots.iter().all(|p| p.starts_with(library)) {
+        return Err("没有可读取的对账单。请选择 PDF、XLSX、HTM 或 HTML 文件。".into());
+    }
+    Ok(files)
+}
+
+pub(crate) fn inventory(roots: &[PathBuf], library: &Path) -> Res<Vec<(PathBuf, String)>> {
     let mut files = vec![];
     let mut seen = HashSet::new();
     for root in roots {
@@ -74,7 +88,12 @@ pub(crate) fn selected_files(roots: &[PathBuf], library: &Path) -> Res<Vec<PathB
             .filter_entry(|e| {
                 let path = e.path();
                 !e.file_type().is_symlink()
-                    && !blocked(&e.file_name().to_string_lossy())
+                    && !(e.file_type().is_dir() && {
+                        let name = e.file_name().to_string_lossy();
+                        blocked(&name)
+                            && !name.contains("余额调节表")
+                            && !name.contains("银行存款调节表")
+                    })
                     && !(e.file_type().is_dir()
                         && (path == library
                             || path.join(".bankdesk").exists()
@@ -85,24 +104,26 @@ pub(crate) fn selected_files(roots: &[PathBuf], library: &Path) -> Res<Vec<PathB
             if !e.file_type().is_file() {
                 continue;
             }
-            if !matches!(
-                e.path()
-                    .extension()
-                    .and_then(|v| v.to_str())
-                    .unwrap_or_default()
-                    .to_ascii_lowercase()
-                    .as_str(),
-                "pdf" | "xlsx"
-            ) {
-                continue;
-            }
+            let name = e.file_name().to_string_lossy();
+            let ext = e
+                .path()
+                .extension()
+                .and_then(|v| v.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let skip = if blocked(&name) {
+                "已排除调节表、台账、历史结果或临时文件"
+            } else if matches!(ext.as_str(), "pdf" | "xlsx" | "htm" | "html") {
+                ""
+            } else if ext == "zip" {
+                "压缩包未展开，请仅导入解压后的原件"
+            } else {
+                "暂不支持该文件类型"
+            };
             if seen.insert(e.path().to_owned()) {
-                files.push(e.into_path())
+                files.push((e.into_path(), skip.into()));
             }
         }
-    }
-    if files.is_empty() && !roots.is_empty() && !roots.iter().all(|p| p.starts_with(library)) {
-        return Err("没有可读取的对账单。请选择 PDF、XLSX 或包含它们的文件夹。".into());
     }
     Ok(files)
 }
@@ -417,6 +438,99 @@ impl Library {
         }
         Ok(bytes)
     }
+    pub fn original_name(&self, source: &str) -> Res<String> {
+        let db = self.project.db()?;
+        let file = self.archived(&db, source)?;
+        Ok(file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned())
+    }
+
+    /// Replace machine readings only. Materialise and validate all pages first;
+    /// a failed parse or changed source never removes the previous result.
+    pub fn reparse(
+        &self,
+        rev: i64,
+        source: &str,
+        extract: impl FnOnce(&Doc) -> Res<Pages>,
+    ) -> Res<Snapshot> {
+        let mut db = self.project.db()?;
+        let (_, old) = self.load(&db, Some(rev))?;
+        let prior: Vec<_> = old
+            .entries
+            .iter()
+            .filter(|e| e.raw.source == source)
+            .collect();
+        if prior.is_empty() {
+            return Err("原件已移除".into());
+        }
+        if prior
+            .iter()
+            .any(|e| e.excluded || e.review.is_some() || old.taught.contains_key(&e.raw.id))
+        {
+            return Err("此文件已有人工复核、补录或排除记录，已保留原结果".into());
+        }
+        self.verify(&db, &prior[0].raw)?;
+        let doc = Doc {
+            path: self.archived(&db, source)?.to_string_lossy().into_owned(),
+            hash: source.to_owned(),
+            kind: "bank".into(),
+            selected: true,
+            ..Default::default()
+        };
+        let pg = extract(&doc)?;
+        let rows = infer::extract(&doc, &pg)?;
+        if rows.is_empty() {
+            return Err("没有可用的新结果，已保留原记录".into());
+        }
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
+        let (_, mut book) = self.load(&tx, Some(rev))?;
+        self.verify(&tx, &prior[0].raw)?;
+        book.protect_links(&tx, &HashSet::new(), true, None)?;
+        // Remove only untouched provisional identities owned solely by this file.
+        let mut prune = prior
+            .iter()
+            .filter_map(|e| book.provisional(&e.raw))
+            .collect::<Vec<_>>();
+        prune.sort();
+        prune.dedup();
+        for i in prune.into_iter().rev() {
+            let acct = book.accounts.remove(i);
+            book.auto_created.remove(&acct.id);
+            for scope in book.scopes.values_mut() {
+                scope.retain(|id| *id != acct.id)
+            }
+        }
+        book.entries.retain(|e| e.raw.source != source);
+        for e in prior.iter() {
+            book.closed_links.remove(&e.raw.id);
+        }
+        let before = book.accounts.len();
+        let mut ids = HashSet::new();
+        for (j, mut r) in rows.into_iter().enumerate() {
+            book.attach_templates(&mut r);
+            r.id = format!("{source}:{j}");
+            r.pages = pg.texts.len();
+            r.source = source.into();
+            r.file = prior[0].raw.file.clone();
+            ids.insert(r.id.clone());
+            book.entries.push(Entry {
+                raw: r,
+                ..Default::default()
+            });
+        }
+        book.collect_accounts(&ids);
+        book.add_initial(before);
+        let next = Self::save(&tx, rev, &mut book)?;
+        let view = self.overview(&tx, book, next)?;
+        tx.commit().map_err(err)?;
+        Ok(view)
+    }
+
     pub fn preview(&self, source: &str, page: usize) -> Res<(Vec<u8>, bool)> {
         let db = self.project.db()?;
         let (_, book) = self.load(&db, None)?;
@@ -439,12 +553,24 @@ impl Library {
         self.import(path, Path::new(""), false, extract)
     }
 
+    #[cfg(test)]
     pub fn import(
         &self,
         path: &Path,
         subdir: &Path,
         scan: bool,
         extract: impl FnOnce(&Doc) -> Res<Pages>,
+    ) -> Res<ReadResult> {
+        self.import_checked(path, subdir, scan, extract, || Ok(()))
+    }
+
+    pub(super) fn import_checked(
+        &self,
+        path: &Path,
+        subdir: &Path,
+        scan: bool,
+        extract: impl FnOnce(&Doc) -> Res<Pages>,
+        before_write: impl FnOnce() -> Res<()>,
     ) -> Res<ReadResult> {
         let file = path
             .file_name()
@@ -461,7 +587,12 @@ impl Library {
         } else if scan || path.starts_with(&self.project.root) {
             return Err("仅允许读取当月的银行对账单目录或外部原件".into());
         }
-        changes::check_type(path)?;
+        let html = is_html(file);
+        if !html {
+            changes::check_type(path)?;
+        } else if path.metadata().map_err(err)?.len() > 16 * 1024 * 1024 {
+            return Err("单个网页文件超过 16 MB，请分拆后重试".into());
+        }
         let bytes = fs::read(path).map_err(err)?;
         let hash = blake3::hash(&bytes).to_hex().to_string();
         let mut db = self.project.db()?;
@@ -503,6 +634,7 @@ impl Library {
                 let archived = self.archived(&db, &hash)?;
                 if !fs::read(&archived).is_ok_and(|b| b == bytes) {
                     if !archived.exists() && in_place {
+                        before_write()?;
                         db.execute(
                             "UPDATE lite_source SET path=?1 WHERE source=?2",
                             params![fsx::relative(&self.project.root, path)?, hash],
@@ -531,6 +663,7 @@ impl Library {
             return Ok(ReadResult::skip("内容不属于银行对账单"));
         }
         let added = rows.len();
+        before_write()?;
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(err)?;
@@ -563,6 +696,7 @@ impl Library {
             if row.page == 0 || row.page > row.end_page || row.end_page > row.pages {
                 return Err("无法核实原件页码范围".into());
             }
+            book.attach_templates(&mut row);
             row.id = format!("{hash}:{index}");
             new_ids.insert(row.id.clone());
             row.file = display.into();
@@ -582,6 +716,7 @@ impl Library {
         }
         Ok(ReadResult {
             added,
+            source: hash,
             message: String::new(),
         })
     }
@@ -615,7 +750,7 @@ impl Library {
             }
         }
         rows.retain(|r| checked[&r.source].is_ok());
-        let skipped = rows.len() != view.rows.len();
+        let skipped = rows.len() != view.rows.iter().filter(|r| r.status != "history").count();
         if !partial && skipped {
             return Err("本月仍有待复核或已排除的记录，请确认只导出可用记录".into());
         }

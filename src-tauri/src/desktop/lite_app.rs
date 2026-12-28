@@ -11,11 +11,9 @@ use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager};
 
-struct Picked {
-    path: PathBuf,
-    subdir: PathBuf,
-    scan: bool,
-}
+use lite::import_progress::{Imports, Key, Picked};
+use tauri::ipc::Channel;
+
 struct Active {
     project: LiteProject,
     session: String,
@@ -217,7 +215,7 @@ async fn lite_pick(
         let roots = match mode.as_str() {
             "files" => dialog
                 .set_title("选择银行对账单")
-                .add_filter("PDF 或 Excel 对账单", &["pdf", "xlsx"])
+                .add_filter("银行对账单", &["pdf", "xlsx","htm","html"])
                 .pick_files()
                 .unwrap_or_default(),
             "folder" => dialog
@@ -229,14 +227,18 @@ async fn lite_pick(
             _ => return Err("未知的导入方式".into()),
         };
         let files = if scan {
-            lib.scan()?
+            lib.scan()?.into_iter().map(|p|(p,String::new())).collect()
         } else {
-            lite::selected_files(&roots, &active.project.root)?
+            lite::inventory(&roots, &active.project.root)?
         };
         active.selected.clear();
         let now = chrono::Utc::now().timestamp_micros();
         let mut result = vec![];
-        for (i, path) in files.into_iter().enumerate() {
+        for (i, (path,skip)) in files.into_iter().enumerate() {
+            if !skip.is_empty(){
+                result.push(json!({"token":"","file":path.file_name().unwrap_or_default().to_string_lossy(),"skip":skip}));
+                continue;
+            }
             if path.starts_with(&active.project.root) && !path.starts_with(&input) {
                 return Err("请先选择对应月份，并从该月银行对账单目录导入".into());
             }
@@ -264,18 +266,41 @@ async fn lite_read(
     session: String,
     month: String,
     token: String,
+    on_progress: Channel<engine::Progress>,
 ) -> Res<ReadResult> {
+    let key = Key {
+        session: session.clone(),
+        month: month.clone(),
+        token,
+    };
     in_month(app, session, month, move |app, active, lib| {
         let picked = active
             .selected
-            .remove(&token)
+            .remove(&key.token)
             .ok_or("请重新选择本月要读取的文件")?;
-        lib.import(&picked.path, &picked.subdir, picked.scan, |doc| {
-            subprocess(doc, &resources(app)?)
-        })
+        app.state::<Imports>().read(
+            key,
+            lib,
+            &picked,
+            &std::env::current_exe().map_err(err)?,
+            &resources(app)?,
+            |event| {
+                let _ = on_progress.send(event);
+            },
+        )
     })
     .await
 }
+
+#[tauri::command]
+async fn lite_skip(app: AppHandle, session: String, month: String, token: String) -> Res<bool> {
+    app.state::<Imports>().skip(&Key {
+        session,
+        month,
+        token,
+    })
+}
+
 #[tauri::command]
 async fn lite_preview(
     app: AppHandle,
@@ -286,20 +311,45 @@ async fn lite_preview(
 ) -> Res<Value> {
     in_month(app, session, month, move |app, _, lib| {
         let (data, excel) = lib.preview(&source, page)?;
+        if lite::is_html(&lib.original_name(&source)?) {
+            return Ok(json!({"image":"","text":lite::html_text(&data)?}));
+        }
         if excel {
             let book = engine::excel(&data)?;
             let text = book.texts.get(page - 1).ok_or("找不到工作表")?;
             return Ok(json!({"image":"","text":text}));
         }
-        let img = pdf::read(&resources(app)?, &data, Some(page), |p, _| p.render(135.0))?
-            .pop()
-            .ok_or("找不到该页")?;
+        let (img, text) = pdf::read(&resources(app)?, &data, Some(page), |p, _| {
+            let text = p.text(true).unwrap_or_default();
+            Ok((p.render(135.0)?, text))
+        })?
+        .pop()
+        .ok_or("找不到该页")?;
         let mut buf = vec![];
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 90)
             .encode_image(&img)
             .map_err(err)?;
         let jpeg = base64::engine::general_purpose::STANDARD.encode(buf);
-        Ok(json!({"image":format!("data:image/jpeg;base64,{jpeg}"),"text":""}))
+        Ok(json!({"image":format!("data:image/jpeg;base64,{jpeg}"),"text":text}))
+    })
+    .await
+}
+#[tauri::command]
+async fn lite_reparse(
+    app: AppHandle,
+    session: String,
+    month: String,
+    rev: i64,
+    source: String,
+    ocr_profile: Option<String>,
+) -> Res<Snapshot> {
+    in_month(app, session, month, move |app, _, lib| {
+        let profile = lite::scripts::profile(ocr_profile.as_deref().unwrap_or_default())?;
+        lib.reparse(rev, &source, |doc| {
+            let mut input = doc.clone();
+            input.ocr_profile = profile.to_string();
+            subprocess(&input, &resources(app)?)
+        })
     })
     .await
 }
@@ -412,6 +462,7 @@ async fn lite_open(app: AppHandle, session: String, month: String, kind: String)
 pub fn run() {
     tauri::Builder::default()
         .manage(Mutex::new(Desk::default()))
+        .manage(Imports::default())
         .invoke_handler(tauri::generate_handler![
             lite_home,
             lite_project,
@@ -421,7 +472,9 @@ pub fn run() {
             lite_snapshot,
             lite_pick,
             lite_read,
+            lite_skip,
             lite_preview,
+            lite_reparse,
             lite_action,
             lite_register_preview,
             lite_register_commit,

@@ -1,4 +1,13 @@
 export type Entry = {
+  language?: string;
+  ocr_profile?: string;
+  identifiers?: string[];
+  daily?: boolean;
+  sequence?: string;
+  learnable?: boolean;
+  opening?: string;
+  month_end?: string;
+  end_confirmed?: boolean;
   folder_hint?: string;
   period: string;
   account_issue: string;
@@ -22,7 +31,7 @@ export type Entry = {
   evidence: string[];
   candidates: string[];
   issues: string[];
-  status: "auto" | "pending" | "confirmed" | "excluded";
+  status: "auto" | "pending" | "confirmed" | "excluded" | "history";
   matched: string;
   suggested: string[];
   conflict: string;
@@ -30,6 +39,7 @@ export type Entry = {
 };
 
 export type Account = {
+  aliases?: string[];
   folder_hint?: string;
   used?: boolean;
   company: string;
@@ -46,6 +56,7 @@ export type Account = {
 };
 
 export type Rule = {
+  labels?: FieldLabels;
   id: string;
   format: string;
   format_name: string;
@@ -69,6 +80,7 @@ export type Snapshot = {
 };
 
 export type Collection = {
+  month_end?: string;
   account_id: string;
   expected: boolean;
   received: boolean;
@@ -94,12 +106,23 @@ export type EditFields = Pick<
   Entry,
   "account" | "balance" | "date" | "bank" | "currency"
 >;
+export type FieldLabels = Partial<Record<keyof EditFields, string>>;
+export const labelNames = {
+  bank: "开户行",
+  account: "账号",
+  currency: "币种",
+  balance: "期末余额",
+  date: "截止日期",
+} as const;
 export type Change =
   | ({
       action: "review";
       account_id: string;
       id: string;
       remember: boolean;
+      labels?: FieldLabels;
+      apply_similar?: boolean;
+      confirm_end: boolean;
       confirm_period: boolean;
     } & EditFields)
   | ({
@@ -107,6 +130,7 @@ export type Change =
       account_id: string;
       id: string;
       page: number;
+      confirm_end: boolean;
       confirm_period: boolean;
     } & EditFields)
   | { action: "exclude" | "restore" | "delete_account" | "forget"; id: string }
@@ -139,18 +163,19 @@ export const monthLabel = (month: string) =>
 export type PickMode = "files" | "folder" | "scan";
 export type OpenTarget = "root" | "export" | "folder" | "input" | "monthly";
 export type ExportResult = { path: string; count: number; kind: ExportKind };
-export type Progress = {
+export type ImportLineResult = {
   file: string;
-  done: number;
-  total: number;
+  source?: string;
+  kind: "added" | "skipped" | "failed" | "stopped";
+  message: string;
   added: number;
-  pausing: boolean;
 };
 export type ImportSummary = {
   done: number;
   total: number;
   added: number;
-  notes: { file: string; message: string }[];
+  notes: ImportLineResult[];
+  counts?: ReturnType<typeof summary>;
 };
 
 export const errorText = (reason: unknown) =>
@@ -167,10 +192,70 @@ export const hintText = (s: string) =>
       : "";
 
 export const labelPage = (entry: Entry) =>
-  (/\.xlsx$/i.test(entry.file) ? "工作表 " : "第 ") +
-  (entry.page > 0 ? entry.page : 1) +
-  (entry.end_page > entry.page ? "–" + entry.end_page : "") +
-  (/\.xlsx$/i.test(entry.file) ? "" : " 页");
+  /\.html?$/i.test(entry.file)
+    ? "网页原件"
+    : (/\.xlsx$/i.test(entry.file) ? "工作表 " : "第 ") +
+      (entry.page > 0 ? entry.page : 1) +
+      (entry.end_page > entry.page ? "–" + entry.end_page : "") +
+      (/\.xlsx$/i.test(entry.file) ? "" : " 页");
+
+const languageNames = new Map([
+  ["zh", "中文"],
+  ["en", "英语"],
+  ["fr", "法语"],
+  ["de", "德语"],
+  ["es", "西班牙语"],
+  ["it", "意大利语"],
+  ["tr", "土耳其语"],
+  ["sr", "塞尔维亚语"],
+  ["pt", "葡萄牙语"],
+  ["pl", "波兰语"],
+  ["ru", "俄语"],
+  ["ar", "阿拉伯语"],
+  ["th", "泰语"],
+  ["vi", "越南语"],
+  ["mixed", "多语种"],
+]);
+
+export const ocrProfiles = [
+  { value: "auto", label: "自动选择（推荐）" },
+  { value: "zh", label: "中文 / 英文" },
+  { value: "latin", label: "拉丁字母（葡萄牙语、波兰语、越南语等）" },
+  { value: "cyrillic", label: "西里尔字母（俄语等）" },
+  { value: "arabic", label: "阿拉伯文" },
+  { value: "thai", label: "泰文" },
+] as const;
+export type OcrProfile = (typeof ocrProfiles)[number]["value"];
+
+export const languageName = (row: Entry) =>
+  languageNames.get(row.language || "") ||
+  (row.ocr_profile ? "语种未确定" : "");
+
+// A reading model describes a script, not necessarily the document language.
+// Older snapshots lack both fields. Never infer an OCR model from a filename.
+function readingMethod(row: Entry) {
+  if (row.ocr_profile === "mixed") return "混合 OCR";
+  if (row.ocr_profile) {
+    const label = ocrProfiles.find((o) => o.value === row.ocr_profile)?.label;
+    return label ? label.split("（")[0] + " OCR" : "OCR";
+  }
+  if (/\.xlsx$/i.test(row.file)) return "Excel 原文";
+  if (/\.html?$/i.test(row.file)) return "网页原文";
+  return row.language ? "PDF 文字层" : "";
+}
+
+export function recognition(rows: Entry[]) {
+  const distinct = (items: string[]) =>
+    Array.from(new Set(items.filter(Boolean))).join("、");
+  return [distinct(rows.map(languageName)), distinct(rows.map(readingMethod))]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export const sourceLabel = (row: Entry) =>
+  [labelPage(row), languageName(row), row.ocr_profile && "OCR"]
+    .filter(Boolean)
+    .join(" · ");
 
 // Keep amounts and account identifiers as text, including leading and trailing zeros.
 export const balanceText = (value: string) =>
@@ -187,14 +272,15 @@ export function readAmount(s: string) {
 }
 
 export function status(row: Entry) {
+  if (row.status === "history") return "history";
   if (row.status === "excluded") return "excluded";
   if (row.conflict || row.status === "pending") return "pending";
   return "ready";
 }
 export function summary(rows: Entry[]) {
-  const count = { all: 0, pending: 0, ready: 0, excluded: 0 };
+  const count = { all: 0, pending: 0, ready: 0, excluded: 0, history: 0 };
   for (const row of rows) {
-    count.all++;
+    if (row.status !== "history") count.all++;
     count[status(row)]++;
   }
   return count;

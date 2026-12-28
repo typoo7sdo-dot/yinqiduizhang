@@ -168,6 +168,27 @@
 .account-edit .line label {
   margin: 0;
 }
+.aliases-list {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.aliases-list summary {
+  cursor: pointer;
+  color: var(--green);
+}
+.aliases-list textarea {
+  margin-block: 6px;
+}
+.account-edit {
+  overflow-y: auto;
+  max-height: calc(100vh - 178px);
+  padding: 2px 4px 4px;
+}
+.account-table .aliases-list small {
+  max-width: 210px;
+  font-family: var(--digits);
+}
 @media (max-height: 740px) {
   .register .account-scroll,
   .register .catalog-list {

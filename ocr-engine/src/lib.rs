@@ -4,6 +4,9 @@ use image::{imageops, RgbImage};
 use ort::{session::Session, value::Tensor};
 use std::{path::Path, sync::Mutex};
 
+mod profiles;
+use profiles::{Profile, Readers};
+
 const FILES: [&str; 4] = ["det.onnx", "rec.onnx", "cls.onnx", "onnxruntime.dll"];
 const DET_SIDE: u32 = 1536;
 const BATCH: usize = 8;
@@ -15,6 +18,18 @@ pub fn available(resource_dir: &Path) -> bool {
 
 /// Serialize calls to bound memory use, reusing CPU sessions across a full batch.
 pub fn recognize(rgb: &RgbImage, resource_dir: &Path) -> Result<String, String> {
+    // Keep the full edition on the original recognizer.
+    recognize_profile(rgb, resource_dir, "zh").map(|(text, _)| text)
+}
+
+/// Run one page offline. The returned name identifies the recognizer that
+/// actually produced the text, not a guess about the language of the account.
+pub fn recognize_profile(
+    rgb: &RgbImage,
+    resource_dir: &Path,
+    profile: &str,
+) -> Result<(String, String), String> {
+    let choice = Profile::parse(profile)?;
     if rgb.width().min(rgb.height()) < 2 {
         return Err("图像过小，请重新选择识别区域".into());
     }
@@ -22,17 +37,20 @@ pub fn recognize(rgb: &RgbImage, resource_dir: &Path) -> Result<String, String> 
         return Err("离线 OCR 模型或运行库缺失，请重新安装".into());
     }
     let mut cache = SESSION.lock().map_err(|_| "OCR 引擎已停止，请重启程序")?;
-    if cache.is_none() {
-        *cache = Some(Engine::open(resource_dir)?);
+    let dir = resource_dir.canonicalize().map_err(error)?;
+    if cache.as_ref().is_none_or(|e| e.readers.dir != dir) {
+        *cache = Some(Engine::open(&dir)?);
     }
-    cache.as_mut().ok_or("离线识别引擎未初始化")?.read(rgb)
+    cache
+        .as_mut()
+        .ok_or("离线识别引擎未初始化")?
+        .read(rgb, choice)
 }
 
 struct Engine {
     detector: Session,
     direction: Session,
-    recognizer: Session,
-    alphabet: Vec<String>,
+    readers: Readers,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -70,37 +88,33 @@ fn error(e: impl std::fmt::Display) -> String {
     format!("离线 OCR 处理失败：{e}")
 }
 
+fn load(path: &Path) -> Result<Session, String> {
+    Session::builder()
+        .map_err(error)?
+        .with_intra_threads(2)
+        .map_err(error)?
+        .with_inter_threads(1)
+        .map_err(error)?
+        .with_parallel_execution(false)
+        .map_err(error)?
+        .with_intra_op_spinning(false)
+        .map_err(error)?
+        .with_inter_op_spinning(false)
+        .map_err(error)?
+        .commit_from_file(path)
+        .map_err(error)
+}
+
 impl Engine {
     fn open(dir: &Path) -> Result<Self, String> {
         let dir = dir.canonicalize().map_err(error)?;
         ort::init_from(dir.join("onnxruntime.dll"))
             .map_err(error)?
             .commit();
-        let load = |file: &str| {
-            Session::builder()
-                .map_err(error)?
-                .with_intra_threads(2)
-                .map_err(error)?
-                .with_inter_threads(1)
-                .map_err(error)?
-                .commit_from_file(dir.join(file))
-                .map_err(error)
-        };
-        let recognizer = load("rec.onnx")?;
-        let chars = recognizer
-            .metadata()
-            .map_err(error)?
-            .custom("character")
-            .ok_or("识别模型缺少字符表")?;
-        // PaddleOCR CTC uses blank at index zero and space after the last symbol.
-        let mut alphabet = vec![String::new()];
-        alphabet.extend(chars.lines().map(str::to_string));
-        alphabet.push(" ".into());
         Ok(Self {
-            detector: load("det.onnx")?,
-            direction: load("cls.onnx")?,
-            recognizer,
-            alphabet,
+            detector: load(&dir.join("det.onnx"))?,
+            direction: load(&dir.join("cls.onnx"))?,
+            readers: Readers::open(dir)?,
         })
     }
 
@@ -139,10 +153,17 @@ impl Engine {
         Ok(prob.chunks_exact(2).filter(|p| p[1] > 0.85).count() * 2 > sample.len())
     }
 
-    fn read(&mut self, input: &RgbImage) -> Result<String, String> {
+    fn read(
+        &mut self,
+        input: &RgbImage,
+        choice: Option<Profile>,
+    ) -> Result<(String, String), String> {
+        if let Some(p) = choice {
+            self.readers.require(p)?;
+        }
         let mut regions = self.detect(input)?;
         if regions.is_empty() {
-            return Ok(String::new());
+            return Ok((String::new(), choice.unwrap_or(Profile::Zh).name().into()));
         }
         // Sideways scans create predominantly tall components. Classifier then
         // decides between the two possible directions after a quarter-turn.
@@ -165,40 +186,7 @@ impl Engine {
             rgb = &flipped;
         }
         regions.sort_by_key(Region::rec_width);
-        let mut cells = Vec::with_capacity(regions.len());
-        for batch in regions.chunks(BATCH) {
-            let width = batch
-                .last()
-                .unwrap()
-                .rec_width()
-                .max(64)
-                .next_multiple_of(16);
-            let out = self
-                .recognizer
-                .run(ort::inputs![crops(rgb, batch, width)?])
-                .map_err(error)?;
-            let (shape, logits) = out[0].try_extract_tensor::<f32>().map_err(error)?;
-            if shape.len() != 3
-                || shape[0] as usize != batch.len()
-                || shape[2] as usize != self.alphabet.len()
-                || shape[1] <= 0
-            {
-                return Err(format!(
-                    "识别模型与字符表不匹配 ({shape:?}, {})",
-                    self.alphabet.len()
-                ));
-            }
-            for (&r, chars) in batch
-                .iter()
-                .zip(logits.chunks_exact(logits.len() / batch.len()))
-            {
-                let (text, score) = decode(chars, &self.alphabet);
-                if score > 0.4 && !text.trim().is_empty() {
-                    cells.push((r, text));
-                }
-            }
-        }
-        Ok(layout(cells))
+        self.readers.recognize(rgb, &regions, choice)
     }
 }
 
@@ -308,7 +296,7 @@ fn find_regions(prob: &[f32], dw: usize, dh: usize, w: u32, h: u32) -> Vec<Regio
     boxes
 }
 
-fn layout(mut cells: Vec<(Region, String)>) -> String {
+fn layout(mut cells: Vec<(Region, String)>, arabic: bool) -> String {
     cells.sort_by_key(|c| c.0.center());
     let mut rows: Vec<Vec<(Region, String)>> = vec![];
     for cell in cells {
@@ -324,6 +312,14 @@ fn layout(mut cells: Vec<(Region, String)>) -> String {
     rows.into_iter()
         .map(|mut row| {
             row.sort_by_key(|c| c.0.x);
+            if arabic
+                && row
+                    .last()
+                    .is_some_and(|(_, text)| profiles::arabic_letters(text))
+            {
+                // Reorder whole cells, never the digits in an individual balance.
+                row.reverse();
+            }
             row.iter()
                 .map(|c| c.1.trim())
                 .collect::<Vec<_>>()
@@ -379,11 +375,14 @@ mod tests {
         let b = Region { x: 100, y: 12, ..a };
         let c = Region { x: 12, y: 25, ..a };
         assert_eq!(
-            layout(vec![
-                (c, "solde".into()),
-                (b, "123.40".into()),
-                (a, "余额".into())
-            ]),
+            layout(
+                vec![
+                    (c, "solde".into()),
+                    (b, "123.40".into()),
+                    (a, "余额".into())
+                ],
+                false
+            ),
             "余额    123.40\nsolde"
         );
     }
@@ -395,16 +394,16 @@ mod tests {
         assert!(available(&dir));
         let mut engine = Engine::open(&dir).unwrap();
         let blank = RgbImage::from_pixel(320, 48, image::Rgb([255; 3]));
-        assert!(engine.read(&blank).unwrap().is_empty());
+        assert!(engine.read(&blank, Some(Profile::Zh)).unwrap().0.is_empty());
         let region = Region {
             x: 0,
             y: 0,
             w: 320,
             h: 48,
         };
-        let input = crops(&blank, &[region], 320).unwrap();
-        let out = engine.recognizer.run(ort::inputs![input]).unwrap();
-        let (shape, _) = out[0].try_extract_tensor::<f32>().unwrap();
-        assert_eq!(shape[2] as usize, engine.alphabet.len());
+        engine
+            .readers
+            .recognize(&blank, &[region], Some(Profile::Zh))
+            .unwrap();
     }
 }

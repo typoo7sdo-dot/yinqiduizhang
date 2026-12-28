@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1660" viewBox="0 0 1920 1660" role="img" aria-labelledby="rec-title rec-desc" lang="zh-CN">
+  <title id="rec-title">对账单助手 · 轻量版 0.5.1 · 多语言对账单识别架构</title>
+  <desc id="rec-desc">逐份读取原件。导入窗口显示 PDF 读取与扫描识别的当前页、总页数、已用时间和预计剩余时间。可选择跳过正在读取的文件或在处理完当前文件后停止导入。可用的文字直接进入版式解析，扫描页在本地按需选择五种 OCR 模型之一。自动切换到拉丁模型须命中葡萄牙语、波兰语或越南语特征词，仅有 Saldo、Valuta 等共享词不足以切换。十四语种检测与六语种摘要复算分别运行。扫描、冲突、证据不足的记录需人工复核。项目可以记住账号映射和字段标题，导出前再次校验原件。</desc>
+  <defs>
+    <style>
+      text{font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;font-size:22px;fill:#193e3a}
+      .brand{font-size:21px;font-weight:600;letter-spacing:2px;fill:#bcf0cd}
+      .head{font-size:43px;font-weight:700;fill:white;letter-spacing:1px}
+      .white{fill:white;font-weight:700;font-size:24px}
+      .pale{fill:#c0e3dc;font-size:21px}
+      .title{font-size:30px;font-weight:700}
+      .sub{font-size:23px;font-weight:700}
+      .body{fill:#395b56}
+      .small{font-size:20px;fill:#456961}
+      .tag{font-size:20px;font-weight:700;fill:#076b58}
+      .code{font-family:Consolas,"Microsoft YaHei",monospace;font-size:19px;fill:#357369}
+      .num{font-family:Consolas,monospace;font-size:25px;font-weight:700;fill:white}
+      .panel{fill:#fff;stroke:#c6ddd6;stroke-width:2}
+      .section{stroke:#cfdfdb;stroke-width:1.5}
+      .path,.review,.memory{fill:none;stroke:#11806d;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#next)}
+      .review{stroke:#b36617;marker-end:url(#check)}
+      .memory{stroke:#4c6fae;stroke-width:3.5;stroke-dasharray:9 8;marker-end:url(#learn)}
+      .blue{fill:#34578f}
+      .amber{fill:#905111}
+      .icon{stroke:#10755f;stroke-width:2.7;stroke-linejoin:round;stroke-linecap:round;fill:none}
+    </style>
+    <marker id="next" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#11806d"/></marker>
+    <marker id="check" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#b36617"/></marker>
+    <marker id="learn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#4c6fae"/></marker>
+  </defs>
+  <rect width="1920" height="1660" fill="#f3f8f6"/>
+  <rect width="1920" height="138" fill="#073e37"/>
+  <path d="M910 0l138 138M982 0l138 138M1054 0l138 138M1126 0l138 138" stroke="#165249" stroke-width="2"/>
+  <g transform="translate(60 30)">
+    <rect width="78" height="78" rx="20" fill="#17634f"/>
+    <path d="M12 30 39 15 66 30 39 45Z" fill="#c6f492"/>
+    <path d="M13 42 39 56 65 42M13 54 39 68 65 54" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+  <text x="164" y="51" class="brand">对账单助手　轻量版 0.5.1</text>
+  <text x="162" y="104" class="head">多语言对账单识别架构</text>
+  <text x="1860" y="55" text-anchor="end" class="white">本机离线运行　 /　 CPU 推理</text>
+  <text x="1860" y="99" text-anchor="end" class="pale">批量导入逐份处理，同一原件内复用已加载的模型。</text>
+
+  <!-- Import controls are available while reading, before the current file is committed. -->
+  <g transform="translate(60 166)">
+    <rect width="1800" height="158" rx="20" fill="#e6f4ed" stroke="#b7d8c8" stroke-width="1.8"/>
+    <path d="M604 25V133M1194 25V133" stroke="#afd4c3" stroke-width="1.6"/>
+    <g transform="translate(28 22)">
+      <g class="icon"><circle cx="15" cy="15" r="14"/><path d="M15 7V15L22 19"/></g>
+      <text x="47" y="24" class="sub">逐页进度　正在识别第 8 / 20 页</text>
+      <text y="69" class="body">显示本次累计用时、本文件已用和预计剩余时间。</text>
+      <text y="107" class="body">按已完成的页估算，第一页完成前显示「估算中」。</text>
+    </g>
+    <g transform="translate(639 22)">
+      <path class="icon" d="M2 2L21 15 2 28ZM28 2V28"/>
+      <text x="47" y="24" class="sub">跳过当前文件</text>
+      <text y="69" class="body">保存前终止本份读取，等待识别子进程退出。</text>
+      <text y="107" class="body">本份不生成记录，下一份继续。原件可再次导入。</text>
+    </g>
+    <g transform="translate(1250 22)">
+      <path class="icon" d="M4 2H26Q29 2 29 5V25Q29 28 26 28H4Q1 28 1 25V5Q1 2 4 2Z"/>
+      <text x="47" y="24" class="sub">停止后续导入</text>
+      <text y="69" class="body">处理完当前文件后停止，不再启动下一个文件。</text>
+      <text y="107" class="body">已保存的记录保留，稍后可继续导入剩余文件。</text>
+    </g>
+  </g>
+  <g transform="translate(0 188)">
+  <!-- Pages with usable text bypass OCR. -->
+  <path class="path" d="M335 219V190H1585V218"/>
+  <rect x="675" y="165" width="570" height="45" rx="22" fill="#f3f8f6"/>
+  <text x="960" y="197" text-anchor="middle" class="tag">PDF 文字层、工作表和网页原文直接进入版式解析</text>
+
+  <g transform="translate(60 226)">
+    <rect class="panel" width="550" height="556" rx="20"/>
+    <rect x="27" y="25" width="54" height="44" rx="12" fill="#0c775f"/>
+    <text x="54" y="55" text-anchor="middle" class="num">01</text>
+    <text x="99" y="58" class="title">读取原件</text>
+    <text x="522" y="55" text-anchor="end" class="code">engine::extract_reporting</text>
+    <path class="section" d="M27 92H523"/>
+    <text x="28" y="136" class="sub">选择月份，导入文件或扫描当月目录</text>
+    <text x="28" y="173" class="body">按 BLAKE3 指纹去重，逐份送入识别子进程。</text>
+    <g transform="translate(28 210)">
+      <path class="icon" d="M5 2H27L39 14V44H5Z M27 2V14H39M13 24H30M13 33H25"/>
+      <text x="61" y="27" class="sub">PDF　按页判断是否需要 OCR</text>
+      <text x="61" y="65" class="body">PDFium 提取文字，至少有 5 个数字</text>
+      <text x="61" y="99" class="body">且无替换字符时，直接保留原文。</text>
+      <text x="61" y="133" class="tag">其他页面以 200 dpi 渲染后识别。</text>
+    </g>
+    <g transform="translate(28 378)">
+      <rect class="icon" x="2" y="2" width="40" height="36" rx="4"/>
+      <path class="icon" d="M2 14H42M2 26H42M15 14V38M29 14V38"/>
+      <text x="61" y="25" class="sub">XLSX　逐张工作表读取</text>
+      <text x="61" y="61" class="body">用 Calamine 保留表头、单元格和日期。</text>
+    </g>
+    <g transform="translate(28 467)">
+      <rect class="icon" x="1" y="1" width="42" height="36" rx="4"/>
+      <path class="icon" d="M1 12H43M8 6H9M14 6H15M15 19L10 24 15 29M28 19L33 24 28 29M24 18L20 30"/>
+      <text x="61" y="25" class="sub">HTM / HTML　日结单</text>
+      <text x="61" y="61" class="body">只提取本地表格文字，禁用网页脚本。</text>
+    </g>
+  </g>
+
+  <path class="path" d="M617 565H677"/>
+  <text x="647" y="544" text-anchor="middle" class="tag">图像</text>
+  <g transform="translate(685 226)">
+    <rect class="panel" width="550" height="556" rx="20"/>
+    <rect x="27" y="25" width="54" height="44" rx="12" fill="#0c775f"/>
+    <text x="54" y="55" text-anchor="middle" class="num">02</text>
+    <text x="99" y="58" class="title">扫描页选模</text>
+    <text x="522" y="55" text-anchor="end" class="code">profiles.rs</text>
+    <path class="section" d="M27 92H523"/>
+    <path d="M43 138V406" fill="none" stroke="#93caba" stroke-width="3"/>
+    <g fill="#12826c" stroke="#e0f3ed" stroke-width="6">
+      <circle cx="43" cy="130" r="10"/><circle cx="43" cy="211" r="10"/><circle cx="43" cy="359" r="10"/>
+    </g>
+    <text x="73" y="137" class="sub">共享文字检测与方向分类</text>
+    <text x="73" y="174" class="body">中英文模型先读，命中已有标题即采用。</text>
+    <text x="73" y="218" class="sub">证据不足时，抽取 2 至 8 个文字框</text>
+    <text x="73" y="253" class="body">比较拉丁、西里尔、阿拉伯与泰文模型的</text>
+    <text x="73" y="285" class="body">标题和识别得分。自动选择拉丁模型还需</text>
+    <text x="73" y="317" class="body">命中葡萄牙语、波兰语或越南语特征词。</text>
+    <text x="73" y="366" class="sub">候选模型整页重读，再次核验标签</text>
+    <text x="73" y="403" class="body">证据不足回退首读结果，不拼接多次读数。</text>
+    <rect x="27" y="439" width="496" height="90" rx="13" fill="#e8f5ef"/>
+    <text x="44" y="475" class="tag">重新识别时可手动指定一种模型，仅对本次有效。</text>
+    <text x="44" y="508" class="small">文字层保持原读法，指定模型读取失败则保留旧结果。</text>
+  </g>
+  <path class="path" d="M1242 565H1302"/>
+  <text x="1272" y="544" text-anchor="middle" class="tag">文字</text>
+
+  <g transform="translate(1310 226)">
+    <rect class="panel" width="550" height="556" rx="20"/>
+    <rect x="27" y="25" width="54" height="44" rx="12" fill="#0c775f"/>
+    <text x="54" y="55" text-anchor="middle" class="num">03</text>
+    <text x="99" y="58" class="title">按版式提取</text>
+    <text x="522" y="55" text-anchor="end" class="code">infer::extract</text>
+    <path class="section" d="M27 92H523"/>
+    <text x="28" y="136" class="sub">先匹配区域和银行版式</text>
+    <text x="28" y="173" class="body">沿用非洲、欧洲规则，网页只接受已知日结单。</text>
+    <text x="28" y="207" class="body">PDF 与工作表还可尝试多语摘要及通用解析。</text>
+    <rect x="27" y="238" width="496" height="169" rx="13" fill="#e8f5ef"/>
+    <text x="45" y="275" class="sub">14 种语言　按标题、字段和文字特征判别</text>
+    <text x="45" y="312" class="body">中文、英语、法语、德语、意大利语、西班牙语</text>
+    <text x="45" y="345" class="body">土耳其语、塞尔维亚语、葡萄牙语、波兰语</text>
+    <text x="45" y="378" class="body">俄语、阿拉伯语、泰语、越南语</text>
+    <text x="28" y="453" class="sub">识别语言与 OCR 模型分开记录</text>
+    <text x="28" y="490" class="body">语种得分并列或不足时留空。保留来源页码、</text>
+    <text x="28" y="524" class="body">原始字段、识别方式和异常原因。</text>
+  </g>
+
+  <!-- Confirmed mappings re-enter on a new statement, never the old numbers. -->
+  <path class="memory" d="M335 875V838H1458V875"/>
+  <rect x="662" y="812" width="478" height="49" rx="20" fill="#f3f8f6"/>
+  <text class="tag blue" x="901" y="845" text-anchor="middle">下一份原件从当前项目读取已确认规则</text>
+  <path class="path" d="M1660 789V875"/>
+  <text x="1682" y="841" class="tag">候选与证据</text>
+  <g transform="translate(1310 882)">
+    <rect class="panel" width="550" height="330" rx="20"/>
+    <rect x="27" y="24" width="54" height="44" rx="12" fill="#0c775f"/>
+    <text x="54" y="54" text-anchor="middle" class="num">04</text>
+    <text x="99" y="57" class="title">六语摘要复算与核验</text>
+    <text x="522" y="54" text-anchor="end" class="code">polyglot.rs</text>
+    <path class="section" d="M27 88H523"/>
+    <text x="28" y="129" class="tag">葡萄牙语、波兰语、俄语、阿拉伯语、泰语、越南语</text>
+    <text x="28" y="168" class="tag">期初余额 ＋ 收入 − 支出绝对值 ＝ 期末余额</text>
+    <text x="28" y="205" class="body">仅采信明确字段，复算不符则清空余额候选。</text>
+    <text x="28" y="240" class="body">收支不全须复核，不能凭识别分数放行。</text>
+    <text x="28" y="292" class="body">按台账核对开户行、账号和币种，再检查归月。</text>
+  </g>
+  <path class="review" d="M1303 1054H1243"/>
+  <text x="1272" y="1033" class="tag amber" text-anchor="middle">存疑</text>
+  <g transform="translate(685 882)">
+    <rect width="550" height="330" rx="20" fill="#fff7e9" stroke="#e6cfab" stroke-width="2"/>
+    <g class="icon" transform="translate(30 25)" style="stroke:#ad6314"><circle cx="18" cy="18" r="16"/><path d="M30 30 43 43M10 18 16 24 26 13"/></g>
+    <text x="95" y="57" class="title amber">原件复核</text>
+    <text x="522" y="54" text-anchor="end" class="code amber">Book::apply</text>
+    <path d="M27 88H523" stroke="#e5cfa9" stroke-width="1.5"/>
+    <text x="28" y="129" class="sub amber">扫描页、字段缺失、冲突和跨期待核实</text>
+    <text x="28" y="168" class="body">对照原件和证据，纠正账号、余额及截止日。</text>
+    <text x="28" y="205" class="body">选择台账账户，确认归属或排除不适用记录。</text>
+    <text x="28" y="240" class="body">可另选记住账号对应关系和可验证的标题。</text>
+    <text x="28" y="292" class="tag amber">整份重识别会保护已确认、补录及已排除的记录。</text>
+  </g>
+  <path class="memory" d="M678 1054H618"/>
+  <text x="647" y="1033" class="tag blue" text-anchor="middle">可选</text>
+  <g transform="translate(60 882)">
+    <rect width="550" height="330" rx="20" fill="#edf3ff" stroke="#c3d3ee" stroke-width="2"/>
+    <g transform="translate(30 25)" class="icon" style="stroke:#4565a3">
+      <ellipse cx="21" cy="9" rx="20" ry="8"/><path d="M1 9V36C1 46 41 46 41 36V9M1 22C1 32 41 32 41 22"/>
+    </g>
+    <text x="95" y="57" class="title blue">项目内跨月记忆</text>
+    <text x="522" y="54" text-anchor="end" class="code blue">learning.rs</text>
+    <path d="M27 88H523" stroke="#c3d3ee" stroke-width="1.5"/>
+    <text x="28" y="129" class="sub blue">SQLite　.bankdesk/lite.db</text>
+    <text x="28" y="168" class="body">保留已确认的账号别名、版式规则和账户台账。</text>
+    <text x="28" y="205" class="body">仅版式相同，可推荐字段，不能确定账户。</text>
+    <text x="28" y="240" class="body">不同项目之间隔离，历史复核按月保留。</text>
+    <text x="28" y="292" class="tag blue">余额和日期必须从本次原件重新读取。</text>
+  </g>
+
+  <path class="path" d="M960 1219V1296"/>
+  <path class="path" d="M1585 1219V1296"/>
+  <text x="982" y="1266" class="tag">人工确认</text>
+  <text x="1607" y="1266" class="tag">自动通过</text>
+  <text x="60" y="1266" class="small">收件状态与余额核实分开跟踪，收到对账单仍可能需要复核。</text>
+  <g transform="translate(60 1304)">
+    <rect width="1800" height="121" rx="19" fill="#07483e"/>
+    <g transform="translate(29 39)" class="icon" style="stroke:#c4f4a0"><path d="M2 5H19L25 11H45V42H2ZM2 17H45M23 22V36M16 29 23 36 30 29"/></g>
+    <text x="95" y="72" class="white">导出当月 Excel</text>
+    <path d="M334 23V98M1063 23V98" stroke="#477f71" stroke-width="1.7"/>
+    <text x="369" y="49" class="white">确认无冲突，复查原件指纹</text>
+    <text x="369" y="88" class="pale">仅采用通过核验的当月记录，部分导出需确认，重复导出保留版本。</text>
+    <text x="1102" y="49" class="white">日常四列　开户行　 /　 账号　 /　 余额　 /　 日期</text>
+    <text x="1102" y="88" class="pale">另可导出含开户单位与币种的明细、账户台账和月度收件清单。</text>
+  </g>
+  </g>
+</svg>

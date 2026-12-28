@@ -14,6 +14,7 @@ import { AccountEditor, blank } from "./account-editor";
 import { PreviewRegister } from "./register-preview";
 import {
   hintText,
+  labelNames,
   includesQuery,
   labelPage,
   monthLabel,
@@ -90,7 +91,7 @@ export function Accounts({ data, desk, close, review }: Props) {
             <p className="break">
               {r.format_name} · {lookup.get(r.account_id)?.account}
             </p>
-            下次导入时不再使用这条记忆。台账和已确认记录保持原样。
+            关联的字段标签也将删除。台账和已确认记录保持原样。
           </>
         ),
         okText: "确认删除",
@@ -309,6 +310,7 @@ export function Accounts({ data, desk, close, review }: Props) {
                       r.company,
                       r.period,
                       r.currency,
+                      ...(r.identifiers || []),
                     ),
                   )
                   .map((r) => (
@@ -349,6 +351,8 @@ export function Accounts({ data, desk, close, review }: Props) {
                       r.currency,
                       hintText(r.hint),
                       lookup.get(r.account_id)?.account || "",
+                      ...(lookup.get(r.account_id)?.aliases || []),
+                      ...Object.values(r.labels || {}),
                       lookup.get(r.account_id)?.bank || "",
                       lookup.get(r.account_id)?.company || "",
                       lookup.get(r.account_id)?.short_name || "",
@@ -388,6 +392,22 @@ export function Accounts({ data, desk, close, review }: Props) {
                           {hintText(r.hint) && (
                             <small>{hintText(r.hint)}</small>
                           )}
+                          {r.labels &&
+                            Object.values(r.labels).some(Boolean) && (
+                              <small className="break">
+                                {(
+                                  Object.keys(
+                                    labelNames,
+                                  ) as (keyof typeof labelNames)[]
+                                )
+                                  .filter((key) => r.labels?.[key])
+                                  .map(
+                                    (key) =>
+                                      labelNames[key] + " → " + r.labels?.[key],
+                                  )
+                                  .join("　")}
+                              </small>
+                            )}
                         </div>
                         <Button
                           type="text"

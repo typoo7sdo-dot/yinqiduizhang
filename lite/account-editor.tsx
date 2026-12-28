@@ -28,6 +28,8 @@ type Props = {
 export function AccountEditor({ data, desk, original, batch, close }: Props) {
   const { modal, message } = App.useApp();
   const [form, set] = useState(original);
+  const originalAliases = (original.aliases || []).join("\n");
+  const [aliases, setAliases] = useState(originalAliases);
   const creating = !batch && !original.id;
   const busy = !!desk.busy;
   const affected = data.rules.filter(
@@ -36,6 +38,7 @@ export function AccountEditor({ data, desk, original, batch, close }: Props) {
   const identityChanged =
     !!original.id &&
     (original.account !== form.account.trim() ||
+      aliases !== originalAliases ||
       original.currency !== form.currency.trim());
   const valid = batch
     ? form.company.trim()
@@ -43,11 +46,22 @@ export function AccountEditor({ data, desk, original, batch, close }: Props) {
       (original.id || (form.bank.trim() && form.currency.length === 3));
   async function save() {
     if (busy || !valid) return;
+    const others = aliases
+      .split(/[\n;,，；]+/)
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const normalized = [form.account, ...others].map((v) =>
+      v.toUpperCase().replace(/\s/g, ""),
+    );
+    if (!batch && new Set(normalized).size !== normalized.length) {
+      void message.warning("请去掉与银行账号或其他账号重复的号码。");
+      return;
+    }
     if (
       identityChanged &&
       affected &&
       !(await modal.confirm({
-        title: "修改账号或币种并清除关联记忆？",
+        title: "修改账户标识并清除关联记忆？",
         content: "将清除 " + affected + " 条格式记忆，保留已确认的对账单。",
         okText: "确认修改",
         cancelText: "继续编辑",
@@ -85,6 +99,7 @@ export function AccountEditor({ data, desk, original, batch, close }: Props) {
             ...form,
             bank: form.bank.trim(),
             account: form.account.trim(),
+            aliases: others,
             company,
             short_name,
             note: form.note.trim(),
@@ -103,7 +118,8 @@ export function AccountEditor({ data, desk, original, batch, close }: Props) {
   }
   async function cancel() {
     if (
-      JSON.stringify(form) === JSON.stringify(original) ||
+      (JSON.stringify(form) === JSON.stringify(original) &&
+        aliases === originalAliases) ||
       (await modal.confirm({
         title: "放弃未保存的修改？",
         okText: "放弃修改",
@@ -158,6 +174,23 @@ export function AccountEditor({ data, desk, original, batch, close }: Props) {
               placeholder="输入完整账号，保留前导零"
               onChange={(e) => set({ ...form, account: e.target.value })}
             />
+            <details
+              className="aliases-list"
+              open={!!original.aliases?.length || undefined}
+            >
+              <summary>其他账号、清算号或 IBAN</summary>
+              <Input.TextArea
+                aria-label="其他账号"
+                autoComplete="off"
+                value={aliases}
+                autoSize={{ minRows: 2, maxRows: 4 }}
+                placeholder="每行填写一个完整号码，保留前导零"
+                onChange={(e) => setAliases(e.target.value)}
+              />
+              <small>
+                仅填写同一账户的其他号码，用于匹配原件。导出使用上方银行账号。
+              </small>
+            </details>
             <div className="field-pair">
               <div>
                 <label htmlFor="bank">开户行</label>
@@ -247,7 +280,7 @@ export function AccountEditor({ data, desk, original, batch, close }: Props) {
               <p
                 className={identityChanged && affected ? "attention" : "muted"}
               >
-                修改开户行显示名会保留记忆。修改账号或币种会清除关联记忆，已确认记录保持原样。
+                修改开户行显示名会保留记忆。修改账号、其他账号或币种会清除关联记忆，已确认记录保持原样。
               </p>
             )}
           </>

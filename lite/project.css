@@ -38,7 +38,7 @@
 .start-actions .actions .ant-btn {
   min-width: 144px;
 }
-.history {
+.start .history {
   display: flex;
   flex-direction: column;
   padding: 20px;
@@ -47,7 +47,7 @@
   border-radius: 12px;
   min-width: 0;
 }
-.history h2 {
+.start .history h2 {
   margin: 0 0 10px;
   padding: 0 0 14px;
   border-bottom: 1px solid var(--line);

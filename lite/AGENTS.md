@@ -1,10 +1,12 @@
 # 对账单助手 · 轻量版维护指南
 
-适用于轻量版 0.3.1 的 React 界面、Rust 业务模块、Tauri 命令和构建脚本。程序在 Windows x64 本地离线处理银行对账单。所有命令从包含 `package.json` 的仓库根目录运行。
+适用于轻量版 0.5.1 的 React 界面、Rust 业务模块、Tauri 命令和构建脚本。程序在 Windows x64 本地离线处理银行对账单。所有命令从包含 `package.json` 的仓库根目录运行。
 
 ## 开发须知 ##
 
 1.每次开发自动同步更新agent.md、技术文档、架构图等
+
+2.所有对话及子智能体均使用GPT-6.3 Astra Ultra
 
 ## 从改动找到入口
 
@@ -66,3 +68,33 @@ cargo test --locked --release --manifest-path src-tauri/Cargo.toml --no-default-
 1. 保持 `lite` Cargo 特性和桌面命令独立。仅发布轻量版时，同步 `src-tauri/tauri.lite.conf.json`、界面显示版本及文档，保留完整版包版本和应用标识。
 2. 在 Windows 串行打包。`npm run dist:lite` 生成免安装版，`npm run dist:lite -- --installer` 同时生成 NSIS 安装包。构建入口为 `scripts/build-lite.mjs`。
 3. 检查 `.build/lite-portable/` 下的程序、同级 `resources`、许可证和使用说明。核对 `.build/lite-target/release/bundle/nsis/` 的安装包版本及离线 WebView2。试读文字 PDF、扫描 PDF 与 XLSX，分开记录实际启动、安装和未验证的项目。
+
+## 0.4.0 识别与回归
+
+- 阅读 [识别技术文档](../docs/轻量版识别技术文档.md) 和 [识别架构图](../docs/轻量版识别架构图.svg)。多语解析在 infer/europe、infer/regional、infer/international 内维护。兼容原有非洲版式，不用文件名、客户名称或交易对手作为特殊匹配条件。
+- 处理网页日结单时只使用纯文本，禁止执行 HTML、加载远程资源。保留原日期、账号前导零和负号。历史日结不重复导出，月末汇总需校验各来源指纹。新增测试覆盖缺页、逆序、转页结余、月末不足与零余额。
+- 修改 learning.rs 时复测标题只读出新原件的值、同一版式多户不会串户、手工复核不被重算、别名冲突与遗忘规则。检查收件与导出的月末状态。
+- 授权实测可通过 BANKDESK_TEST_INPUT 选择输入目录与 BANKDESK_TEST_PROFILE 指定 eu 或 af，单独执行 lite::field_test::local_batch。仅在临时隔离项目处理原件副本。使用同一测试二进制顺序运行两份样本，避免 Windows 在重链接时锁定运行中的测试程序。禁止把财务数据、缓存、哈希对照表、个人路径或真实样本写入仓库。
+- 识别文档第 9 节附带 [A 组](../docs/轻量版识别示例/A_连续日结/43.htm) 和 [B 组](../docs/轻量版识别示例/B_相差一分/43.htm) 虚构日结。两组分别使用空项目，按第 43、42 号顺序导入。维护时核对源码定位、字段及断言，并同步离线 HTML 中的代码摘录。
+
+## 0.5.0 多语言引擎与桌面端
+
+- 先读[识别实现详解](../docs/轻量版识别技术文档.md)第 10 节、[识别架构图](../docs/轻量版识别架构图.svg)、[系统技术文档](../docs/轻量版技术文档.md)、[系统架构图](../docs/轻量版技术架构图.svg)和[回归报告](../docs/轻量版0.5.1识别回归报告.md)。与操作说明、源码链接、离线交付同步维护。
+- 文字类型与语种分开。`lite/model.ts`、`lite/use-desk.tsx`、`src-tauri/src/desktop/lite_app.rs`、`src-tauri/src/lite/scripts.rs` 维护 `ocrProfile` 白名单。主进程经 `Doc.ocr_profile` 请求，`Pages.ocr_profiles` 记录实际页模型，`Row.language` 和 `Row.ocr_profile` 必须兼容旧 JSON。不要从文件名编造语言或模型。
+- `ocr-engine/src/profiles.rs` 负责本地 ONNX。保留旧版基础模型和快速返回路径。自动模式先读基础结果，再以最多 8 框探测、整页复验，歧义回退。拉丁字符自动选模还要有葡、波或越语特征，德语 Saldo / Valuta 等共享词即使反复出现也不足以切换。手动指定失败不得覆盖已有结果。扫描页的复核依据为 `scanned`，不能仅靠有无模型标识判定。
+- `src-tauri/src/lite/infer/polyglot.rs` 及同名子目录负责 14 种语言提示和新增六语摘要。修改 `lexicon.rs` 要提供误命中反例。`scalar.rs` 中账号保持文本，日期不猜测账期，先明确币种精度再解析金额。复算使用十进制检查溢出。可用余额、交易对手及跨户总计不得代替账户期末证据。不得覆盖旧的区域和欧洲专用路径。
+- PDF 跨页表格必须包含表头证据页，Excel 按工作表隔离。账号、日期、余额与收支属于具体行。新摘要使用 `lite3` 版式键，不能借用之前月份的余额。任何影响账号归属的新规则均需验证同号不同银行、扫描件、空值和矛盾。
+- 目标配置为 Windows x64、第 12 代 i5 和 16 GB。一次派发一份文件，逐页渲染，CPU 推理，算子内 2 线程、算子间 1 线程，禁止默认对整批文件并行跑全套模型。模型改动要同步 `resources/ocr/multilingual/models.json`、许可、构建校验与打包清单。离线运行时禁止获取网络模型。
+- `src-tauri/src/lite/multilingual_tests.rs` 覆盖六语工作簿、导出回读、跨文字同号、OCR 拦截和数字型账号。可选变量 `BANKDESK_LITE_DEMO_OUTPUT` 仅用于生成虚构示例，需指定不存在的文件路径，测试后清除该变量。不得用客户项目做测试。
+- 每次发布分别跑轻量版、完整版、OCR、前端构建及冒烟，按上节运行两区临时项目回归。按来源、页码及六字段比对，报告区分读入、自动、复核、历史、冲突和失败。只给出不含客户标识的汇总。硬件测试分别记录 CPU、可用逻辑处理器、RAM、内存统计口径和输入规模。
+
+### 重建离线技术资料
+
+从仓库根运行 `python -B scripts/render-lite-docs.py`，默认输出至 `.build/lite-manuals`。可用 `--dest` 指定本版交付目录。若需要交互式样例链接，先按上节生成 `技术资料/六语种账单示例.xlsx`。脚本仅使用 Python 3.10 及以上版本的标准库，客户端不依赖 Python。只从仓库 Markdown、两张架构图、虚构示例和源码引用生成离线文档。更新引用时检查行号是否仍定位到目标函数，检查目录导航、窄屏表格、弹窗和 Esc 关闭。发布目录的 AGENTS.md 仅调整了相对链接。
+
+## 0.5.1 导入、进度与取消
+
+- 查阅[识别实现详解](../docs/轻量版识别技术文档.md)第 11 节。`lite/file-read.ts` 每份文件创建一个 `onProgress` Channel。`lite/notices.tsx` 显示整批、当前文件用时和当前 PDF 剩余时间。reading 和 ocr 可对应同一页，不能重复计数。未完成首页时不提供数值预测。
+- `src-tauri/src/desktop/lite_app.rs` 中的 `lite_read` 按原设计持有 Desk 锁。`lite_skip` 只操作独立的 `Imports`，校验 session、month、token。不得根据前端传入的 PID 或路径终止进程。`src-tauri/src/lite/import_progress.rs` 负责读管道、回收进程、仲裁取消和保存阶段。不要拿着控制锁做管道读写或等待退出。
+- 导入使用 `--worker --progress`。每个事件一行，不含原文。仅最终结果不带换行。兼容不带进度的 `--worker`。不允许把截断的输出当作有效记录。取消和写入在同一把控制锁上仲裁，所有新增持久化路径都须通过 `before_write`。手动跳过不写 `lite_skipped`，原件可以重试。批次“停止后续导入”由队列控制。
+- 验证实际子进程时，设置 `BANKDESK_LITE_EXE`、`BANKDESK_LITE_SCAN` 和 `BANKDESK_SKIP_AT`，运行 `lite::import_progress::tests::skip_live_worker_then_continue`。在隔离项目验证取消前后的原件、记录、修订号和下一份写入。前端冒烟覆盖慢页、旧消息、重复点击、停止、保存和切月。发版时核对 16 个命令、图、说明、版本及源码定位。

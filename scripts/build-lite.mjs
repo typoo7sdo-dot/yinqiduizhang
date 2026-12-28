@@ -1,6 +1,7 @@
 // Separate artifact directory and app identity keep this build independent
 // from the monthly reconciliation desktop application.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   readFileSync,
   readdirSync,
@@ -14,6 +15,16 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 process.chdir(root);
 const configPath = "src-tauri/tauri.lite.conf.json";
 const config = JSON.parse(readFileSync(configPath, "utf8"));
+// Don't create a partial offline distribution. No downloads at build or runtime.
+const modelsDir = resolve("resources/ocr/multilingual");
+const models = JSON.parse(readFileSync(join(modelsDir, "models.json"), "utf8"));
+for (const name of ["latin", "cyrillic", "arabic", "thai"]) {
+  const expected = models.find((item) => item.profile === name)?.sha256;
+  const actual = createHash("sha256")
+    .update(readFileSync(join(modelsDir, name + ".onnx")))
+    .digest("hex");
+  if (actual !== expected) throw new Error("离线识别模型缺失或内容不符 " + name);
+}
 const dest = resolve(".build/lite-target");
 const run = (command, args, env = process.env) => {
   const result = spawnSync(command, args, {
@@ -62,6 +73,8 @@ for (const term of [
   "lite_close",
   "lite_pick",
   "lite_read",
+  "lite_skip",
+  "lite_reparse",
   "lite_preview",
   "lite_open",
   "lite_backup",
