@@ -49,8 +49,16 @@ pub fn read_counted<T>(
         let count = sym!(l,FPDF_GetPageCount,(Ptr)->i32);
         let load = sym!(l,FPDF_LoadPage,(Ptr,i32)->Ptr);
         let drop_page = sym!(l, FPDF_ClosePage, (Ptr));
+        #[cfg(feature = "lite")]
+        let last_error = sym!(l,FPDF_GetLastError,()->std::os::raw::c_ulong);
         let d = open(bytes.as_ptr(), bytes.len(), std::ptr::null());
         if d.is_null() {
+            #[cfg(feature = "lite")]
+            if matches!(last_error(), 4 | 5) {
+                return Err(
+                    "待解密重测 · PDF 需要密码或受安全策略保护，请导入有权读取的副本".into(),
+                );
+            }
             return Err("PDF 加密、损坏或格式不支持".into());
         }
         let _doc = Handle(d, close);

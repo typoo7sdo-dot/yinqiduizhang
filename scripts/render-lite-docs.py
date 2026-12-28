@@ -17,7 +17,7 @@ DOCS = Path("docs")
 DETAIL = "轻量版识别技术文档"
 OVERVIEW = "轻量版技术文档"
 GUIDE = "轻量版使用说明"
-REPORT = "轻量版0.5.1识别回归报告"
+REPORT = "轻量版0.6.0识别回归报告"
 DEMO = "六语种账单示例.xlsx"
 
 CSS = """
@@ -227,7 +227,7 @@ class Manual:
             label = f"{len(self.registry)} 个源码位置　/　{files} 个文件　/　3 组可复现实验"
             intro = "点击浅绿色的文件名和行号查看源码，按 Esc 返回。"
         else:
-            label = "对账单助手轻量版 0.5.1　/　Windows x64　/　本地离线"
+            label = "对账单助手轻量版 0.6.0　/　Windows x64　/　本地离线"
             intro = ""
         nav = "　".join(f'<a href="{escape(url)}">{escape(text)}</a>' for text, url in links.items())
         data = json.dumps(self.registry, ensure_ascii=False).replace("<", r"\u003c").replace(">", r"\u003e")
@@ -236,7 +236,7 @@ class Manual:
 <style>{CSS}</style><body><header id="start"><div class="hero"><div class="kicker">{label}</div>
 <h1>{title}</h1><p>{intro}　{nav}</p></div></header>
 <main><nav><b>本页目录</b>{''.join(self.chapters)}<a class="more" href="#start">↑ 回到开头</a></nav>
-<article>{article}<footer>对账单助手轻量版 0.5.1　·　离线阅读</footer></article></main>
+<article>{article}<footer>对账单助手轻量版 0.6.0　·　离线阅读</footer></article></main>
 <dialog id="source" aria-labelledby="loc"><div class="bar"><b id="loc"></b>
 <button id="done" autofocus>关闭　Esc</button></div><pre id="orig"></pre>
 <small>高亮行对应正文引用位置。代码对应交付时的工作树，修改后请按函数名重新定位。</small></dialog>
@@ -251,7 +251,7 @@ def main() -> None:
     root = cli.parse_args().dest.resolve()
     dst = root / "技术资料"
     dst.mkdir(parents=True, exist_ok=True)
-    for file in ["轻量版识别架构图.svg", "轻量版识别架构图.png", "轻量版技术架构图.svg",
+    for file in ["轻量版识别架构图.svg", "轻量版识别架构图.png", "轻量版技术架构图.svg", "轻量版技术架构图.png",
                  *(doc + ".md" for doc in [GUIDE, DETAIL, OVERVIEW, REPORT])]:
         copyfile(DOCS / file, dst / file)
     copyfile(DOCS / (GUIDE + ".md"), root / "使用说明.md")
@@ -264,7 +264,7 @@ def main() -> None:
             copyfile(DOCS / folder / day, dst / folder / day)
     targets = {GUIDE + ".md": "../使用说明.html", DETAIL + ".md": DETAIL + ".html",
                REPORT + ".md": "../识别回归报告.html"}
-    links = {"系统技术文档": OVERVIEW + ".html", "回归报告": "../识别回归报告.html", "多语言引擎": "#ch10", "逐页进度与跳过": "#ch11"}
+    links = {"系统技术文档": OVERVIEW + ".html", "回归报告": "../识别回归报告.html", "亚洲版式与识别依据": "#ch12", "多语言引擎": "#ch10", "逐页进度与跳过": "#ch11"}
     if (dst / DEMO).is_file():
         links["六语种样例"] = DEMO
     Manual(targets).render(DETAIL, dst / (DETAIL + ".html"), links)

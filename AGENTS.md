@@ -64,3 +64,7 @@ cargo test --locked --release --manifest-path ocr-engine/Cargo.toml
 1. 同步 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json` 的应用版本。检查 `src/management.tsx`、`src/overview.tsx` 的显示版本及 README、RELEASE、使用说明。OCR crate 独立版本管理。
 2. 在 Windows 运行 `npm run dist:win`。默认输出在 `src-tauri/target/release/bundle/nsis/`。如设置了 `CARGO_TARGET_DIR`，从对应目录查找。串行打包，避免安装器处理同一可执行文件时相互干扰。
 3. 免安装版保留主程序和同级 `resources/` 的 PDFium、OCR 资源及许可证。核对安装包的离线 WebView2，抽测文字 PDF、扫描 PDF 和 Excel。交付时分清已运行的验证、尚未验证的步骤与生成文件的位置。
+
+## 轻量版 0.6.0
+
+进入轻量版代码前请读 [专项维护指南](lite/AGENTS.md)。新流程按导入月份识别亚洲账单、保存原件证据和复算过程。完整说明见[整体技术报告](docs/lite-0.6.0/README.md)和[三大区回归报告](docs/轻量版0.6.0识别回归报告.md)。仅在测试副本上执行真实批次，客户原件、逐笔对照表和识别缓存不得加入仓库。完整版的版本号与导出协议保持独立。

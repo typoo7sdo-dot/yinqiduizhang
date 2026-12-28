@@ -1,6 +1,6 @@
 # 对账单助手 · 轻量版维护指南
 
-适用于轻量版 0.5.1 的 React 界面、Rust 业务模块、Tauri 命令和构建脚本。程序在 Windows x64 本地离线处理银行对账单。所有命令从包含 `package.json` 的仓库根目录运行。
+适用于轻量版 0.6.0 的 React 界面、Rust 业务模块、Tauri 命令和构建脚本。程序在 Windows x64 本地离线处理银行对账单。所有命令从包含 `package.json` 的仓库根目录运行。
 
 ## 开发须知 ##
 
@@ -79,7 +79,7 @@ cargo test --locked --release --manifest-path src-tauri/Cargo.toml --no-default-
 
 ## 0.5.0 多语言引擎与桌面端
 
-- 先读[识别实现详解](../docs/轻量版识别技术文档.md)第 10 节、[识别架构图](../docs/轻量版识别架构图.svg)、[系统技术文档](../docs/轻量版技术文档.md)、[系统架构图](../docs/轻量版技术架构图.svg)和[回归报告](../docs/轻量版0.5.1识别回归报告.md)。与操作说明、源码链接、离线交付同步维护。
+- 先读[识别实现详解](../docs/轻量版识别技术文档.md)第 10 节、[识别架构图](../docs/轻量版识别架构图.svg)、[系统技术文档](../docs/轻量版技术文档.md)、[系统架构图](../docs/轻量版技术架构图.svg)和[回归报告](../docs/轻量版0.6.0识别回归报告.md)。与操作说明、源码链接、离线交付同步维护。
 - 文字类型与语种分开。`lite/model.ts`、`lite/use-desk.tsx`、`src-tauri/src/desktop/lite_app.rs`、`src-tauri/src/lite/scripts.rs` 维护 `ocrProfile` 白名单。主进程经 `Doc.ocr_profile` 请求，`Pages.ocr_profiles` 记录实际页模型，`Row.language` 和 `Row.ocr_profile` 必须兼容旧 JSON。不要从文件名编造语言或模型。
 - `ocr-engine/src/profiles.rs` 负责本地 ONNX。保留旧版基础模型和快速返回路径。自动模式先读基础结果，再以最多 8 框探测、整页复验，歧义回退。拉丁字符自动选模还要有葡、波或越语特征，德语 Saldo / Valuta 等共享词即使反复出现也不足以切换。手动指定失败不得覆盖已有结果。扫描页的复核依据为 `scanned`，不能仅靠有无模型标识判定。
 - `src-tauri/src/lite/infer/polyglot.rs` 及同名子目录负责 14 种语言提示和新增六语摘要。修改 `lexicon.rs` 要提供误命中反例。`scalar.rs` 中账号保持文本，日期不猜测账期，先明确币种精度再解析金额。复算使用十进制检查溢出。可用余额、交易对手及跨户总计不得代替账户期末证据。不得覆盖旧的区域和欧洲专用路径。
@@ -98,3 +98,13 @@ cargo test --locked --release --manifest-path src-tauri/Cargo.toml --no-default-
 - `src-tauri/src/desktop/lite_app.rs` 中的 `lite_read` 按原设计持有 Desk 锁。`lite_skip` 只操作独立的 `Imports`，校验 session、month、token。不得根据前端传入的 PID 或路径终止进程。`src-tauri/src/lite/import_progress.rs` 负责读管道、回收进程、仲裁取消和保存阶段。不要拿着控制锁做管道读写或等待退出。
 - 导入使用 `--worker --progress`。每个事件一行，不含原文。仅最终结果不带换行。兼容不带进度的 `--worker`。不允许把截断的输出当作有效记录。取消和写入在同一把控制锁上仲裁，所有新增持久化路径都须通过 `before_write`。手动跳过不写 `lite_skipped`，原件可以重试。批次“停止后续导入”由队列控制。
 - 验证实际子进程时，设置 `BANKDESK_LITE_EXE`、`BANKDESK_LITE_SCAN` 和 `BANKDESK_SKIP_AT`，运行 `lite::import_progress::tests::skip_live_worker_then_continue`。在隔离项目验证取消前后的原件、记录、修订号和下一份写入。前端冒烟覆盖慢页、旧消息、重复点击、停止、保存和切月。发版时核对 16 个命令、图、说明、版本及源码定位。
+
+## 0.6.0 银行规则与原件证据
+
+1. 先打开识别实现详解第 12 节与当前版回归报告。项目内 `Library::import_checked` 与 `reparse` 必须传相同的项目月给 `infer::extract_month`。月份仅用于限制跨期的候选范围，禁止将月份直接拼成原件日期。按工作表解析，禁止把其他页的不同账户或另一个文件的金额借来填空。
+2. `infer/asia.rs` 依次询问 `thai`、`west`、`eastern`。要求标题、表头、字段位置等组合特征。未命中返回 `None` 继续原路线，已排除的非账单返回 `Some(Vec::new())` 防止回落。新规则最少提供一个正例与一个冲突或误命中反例。所有合成测试必须换用虚构户名、账号、日期和金额。
+3. 在金额抉择位置填写 `Proof.balance_basis`、片段、候选及原因。可复算才给 `Proof::totals` 传真实值，支出以正数表示。缺失不是零，整数币种、借贷方向、冲突候选和负号须单独测试。流水、前后月份混排、OCR、缺号与跨期须保留复核。新增语种标签不等于增加 OCR 模型。
+4. `proof::capture` 在解析阶段冻结证据，`proof::describe` 只从原始行取原值，按当前台账重新给关联说明。保持旧项目 serde 默认值。复核页 `lite/recognition-details.tsx` 默认收起，用纯文本渲染。不从已存金额、草稿或文件名反推识别期末。修改证据协议须同步 TypeScript 类型、模拟快照及缺证据测试。
+5. 对已知受保护容器和 PDFium 密码或安全错误，整批继续，文件级结果标记「待解密重测」。不请求密码，不尝试解密，不把损坏、空白、非单据都当成加密。确保不建档、不生成金额、不留下占用指纹，用户提供可读副本后可重试。
+6. `lite::acceptance::batch` 是显式启用的本机测试。输入为脱离正式项目的副本，输出目录须是仓库与输入树以外的全新私有目录。会写入敏感字段、逐页原文和指纹，禁止提交或放入安装包。清空 `BANKDESK_AUDIT_PAGES` 做独立提取，传入该变量时只允许用相同版本读取器生成且指纹匹配的受控页文本做规则复测。确认打包后运行真实 worker、跳过测试与界面回归。
+7. 同步更新整体报告、系统图、识别图、离线说明、源码位置、匿名统计。仅允许发布人工构造的示例和匿名材料。本地程序、模型、依赖与客户文件继续分开管理。

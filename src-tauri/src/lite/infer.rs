@@ -16,6 +16,7 @@ macro_rules! rx {
         &*RE
     }};
 }
+mod asia;
 mod europe;
 mod identity;
 mod international;
@@ -85,7 +86,11 @@ fn statement_text(text: &str) -> bool {
 
 /// Never mix unrelated worksheets. A PDF can contain genuine continuations so
 /// leave page grouping to the bank parser, retaining its original page ranges.
+#[cfg(test)]
 pub(super) fn extract(doc: &Doc, pages: &Pages) -> Res<Vec<Row>> {
+    extract_month(doc, pages, "")
+}
+pub(super) fn extract_month(doc: &Doc, pages: &Pages, month: &str) -> Res<Vec<Row>> {
     if doc.kind == "form" || doc.kind == "register" {
         return Ok(vec![]);
     }
@@ -98,9 +103,14 @@ pub(super) fn extract(doc: &Doc, pages: &Pages) -> Res<Vec<Row>> {
     if !excel && !html && pages.texts.iter().any(|p| other(p)) {
         return Ok(out);
     }
-    let specialized = (!excel)
-        .then(|| regional::parse(&pages.texts, false, html))
+    let specialized = (!excel && !html)
+        .then(|| asia::parse(&pages.texts, month))
         .flatten()
+        .or_else(|| {
+            (!excel)
+                .then(|| regional::parse(&pages.texts, false, html))
+                .flatten()
+        })
         .or_else(|| {
             (!excel && !html)
                 .then(|| europe::parse(&pages.texts))
@@ -121,7 +131,8 @@ pub(super) fn extract(doc: &Doc, pages: &Pages) -> Res<Vec<Row>> {
             if text.trim().is_empty() || other(text) {
                 continue;
             }
-            if let Some(mut records) = regional::parse(std::slice::from_ref(text), true, false)
+            if let Some(mut records) = asia::parse(std::slice::from_ref(text), month)
+                .or_else(|| regional::parse(std::slice::from_ref(text), true, false))
                 .or_else(|| polyglot::parse(std::slice::from_ref(text), true))
             {
                 for r in &mut records {
@@ -207,6 +218,7 @@ pub(super) fn extract(doc: &Doc, pages: &Pages) -> Res<Vec<Row>> {
         if r.balance.is_empty() {
             add(&mut r.issues, "请核实期末账面余额")
         }
+        super::proof::capture(r, excel, html);
         suggest(r, &[], &[]);
     }
     Ok(out)
@@ -350,12 +362,21 @@ fn convert(r: Record, lines: &[&str], period: reading::Period, excel: bool) -> R
                 | "期末余额待确认"
         )
     });
+    if !r.layout.is_empty() {
+        row.proof.route = format!("银行规则 · {}", r.layout);
+    }
     let intraday = r.layout == bank::INTRADAY
         || lines.iter().any(|s| {
             s.contains("INTRA DAY ACCOUNT SUMMARY REPORT") || s.contains("CURRENT AVAILABLE")
         });
     let opening = r.layout == bank::ECOBANK_OPENING;
     if intraday || opening {
+        row.proof.balance_basis = if intraday {
+            "日间可用额，仅供参考"
+        } else {
+            "期初报告，没有可采用的期末余额"
+        }
+        .into();
         row.date.clear();
         row.balance.clear();
         if intraday {

@@ -391,19 +391,88 @@
   padding-left: 24px;
   line-height: 1.7;
 }
-.evidence {
-  margin-top: 16px;
+.recognition-details {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
 }
-.evidence summary {
+.recognition-details summary {
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
+  padding: 7px 10px;
   color: var(--green);
+  background: var(--paper);
+  border-radius: 6px;
+  list-style: none;
 }
-.evidence div {
-  font-size: 13px;
-  margin-top: 8px;
-  color: #314942;
+.recognition-details summary:hover {
+  background: var(--tint);
+}
+.recognition-details summary .status {
+  margin-left: auto;
+  padding-block: 1px;
+}
+.recognition-details[open] summary {
+  position: sticky;
+  top: 0;
+  border-radius: 6px 6px 0 0;
+}
+.recognition-details[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.proof-body {
+  padding: 10px 12px 12px;
+  line-height: 1.55;
+}
+.proof-note {
+  color: var(--warn);
+  margin-bottom: 6px;
+}
+.proof-body dl,
+.proof-body dd {
+  margin: 0;
+}
+.proof-body dt,
+.proof-amounts dd span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.proof-source,
+.proof-check {
+  display: grid;
+  grid-template-columns: 4.4em minmax(0, 1fr);
+  gap: 4px 10px;
+}
+.proof-body .proof-amounts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 10px 0;
+  padding: 9px;
+  border-radius: 5px;
+  background: var(--paper);
+  text-align: right;
+}
+.proof-amounts dt {
+  font-size: 12px;
+}
+.proof-amounts dd {
+  font-family: var(--digits);
+  font-weight: 600;
+}
+.proof-check {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.proof-line {
+  white-space: pre-wrap;
+  text-align: start;
+  margin-top: 5px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--line);
+  unicode-bidi: plaintext;
+  user-select: text;
 }
 .review-footer {
   border-top: 1px solid var(--line);

@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 const origin = "http://lite.test";
 const screenshots = process.argv.includes("--screenshots");
 const assets = process.argv.includes("--isolated")
-  ? ".build/lite-051-check/"
+  ? ".build/lite-060-check/"
   : ".build/lite-dist/";
 const day = "2026-11-30";
 const pendingFile = "示例公司 · 美元账户.xlsx";
@@ -21,6 +21,7 @@ const preview = [
   "摘要    发生额    账面余额",
   "期初余额        8,960.00",
   "利息收入    83.50    9,043.50",
+  "收入合计    83.50    支出合计    0.00",
   "期末余额        9,043.50",
 ].join("\n");
 
@@ -168,10 +169,25 @@ function syntheticDesk() {
         candidates: ["9043.50"],
         status: "pending",
         issues: ["请核实收款账号及期末余额"],
+        proof: {
+          route: "月度汇总表 → 期末余额标签",
+          source_date: "2026-11-30",
+          source_currency: "USD",
+          source_issues: [],
+          balance_basis: "取结单日对应的期末余额",
+          identity: "账号有多种写法，请核对台账",
+          opening: "8960.00",
+          credit: "83.50",
+          debit: "0.00",
+          closing: "9043.50",
+          computed: "9043.50",
+          verification: "期初余额加收入、减支出，与识别期末一致。",
+          reviewed: false,
+        },
         evidence: [
           "账户编号  001-234-560-007",
           "结单日  2026-11-30",
-          "期末余额  USD 9,043.50",
+          "期末余额  9,043.50",
         ],
       }),
     ],
@@ -205,6 +221,7 @@ function syntheticDesk() {
         daily: true,
         sequence: "31",
         opening: "9000.00",
+        evidence: ["原文测试 <script>未执行</script>"],
       }),
     ],
     [
@@ -277,6 +294,12 @@ function syntheticDesk() {
         confirmed_month: state.month,
         status: "confirmed",
         matched: "D",
+        proof: {
+          ...target.proof,
+          source_issues: [...target.issues],
+          reviewed: true,
+          identity: "人工确认台账账户",
+        },
         account_issue: "",
         issues: [],
       });
@@ -378,6 +401,8 @@ function syntheticDesk() {
       return { added: entries.length, message: "", source: args.token };
     }
     if (cmd === "lite_preview") {
+      if (args.source === "five")
+        return { text: "Saldo final  -350,00", image: "" };
       if (args.source === "prior")
         return { text: "日结单 <script>未执行</script>", image: "" };
       if (args.source === "six")
@@ -587,7 +612,7 @@ try {
       .first()
       .waitFor({ state: "hidden" });
     await page.screenshot({
-      path: ".build/lite-051-" + name + ".png",
+      path: ".build/lite-060-" + name + ".png",
       animations: "disabled",
     });
   };
@@ -602,6 +627,16 @@ try {
   const click = (label, scope) => button(label, scope).click();
   const dialog = page.getByRole("dialog");
   const noDialog = () => dialog.first().waitFor({ state: "hidden" });
+  const proof = dialog.locator(".recognition-details");
+  const proofToggle = proof.locator("summary");
+  const proofBody = proof.locator(".proof-body");
+  const openProof = async () => {
+    await proofToggle.getByText("识别依据").waitFor();
+    assert(await proofBody.isHidden());
+    await proofToggle.click();
+    await proofBody.waitFor();
+    assert(await proof.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+  };
   const table = page.getByRole("table", { name: "对账单记录" });
   const filter = (name) =>
     click(
@@ -624,7 +659,7 @@ try {
     await button("打开项目").waitFor();
   };
   await button("新建项目").waitFor();
-  await page.getByText("v0.5.1", { exact: true }).waitFor();
+  await page.getByText("v0.6.0", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button").count(), 2 + home.recent.length);
   assert.deepEqual(
     calls.map(({ cmd }) => cmd),
@@ -801,18 +836,35 @@ try {
     "table-row",
   );
   await click("查看", records.first());
-  await dialog.getByText("塞尔维亚语 · 网页原文").waitFor();
+  await dialog.locator(".preview").getByText("塞尔维亚语 · 网页原文").waitFor();
   await field("原件内容", dialog)
     .getByText("日结单 <script>未执行</script>")
     .waitFor();
   assert.equal(await field("原件内容", dialog).locator("script").count(), 0);
   assert(await field("余额", dialog).isDisabled());
+  // Older rows only contain daily opening and saved values. They have no
+  // evidence payload. Do not misrepresent either value as a verified closing.
+  await openProof();
+  await proofBody.getByText("未保存原文片段，请查看原件。").waitFor();
+  await proofBody.getByText("未提供，请对照原件核实。").waitFor();
+  assert.deepEqual(await proof.locator(".proof-amounts dd").allTextContents(), [
+    "7,200.20",
+    "未提供",
+    "未提供",
+    "未提供",
+    "未提供",
+    "9,000.00",
+  ]);
+  await proofToggle.click();
   await dialog.getByText(/本月同账号日结明细/).click();
   await capture("history");
   await click(/^2026-11-30/, dialog);
-  await dialog.getByText("英语 · PDF 文字层").waitFor();
+  await dialog.locator(".preview").getByText("英语 · PDF 文字层").waitFor();
   await field("原件内容", dialog).locator("img").waitFor();
   assert.equal(await field("余额", dialog).inputValue(), "9815.64");
+  await openProof();
+  await proofBody.getByText("原文测试 <script>未执行</script>").waitFor();
+  assert.equal(await proofBody.locator("script").count(), 0);
   await dialog.locator(".ant-modal-close").click();
   await noDialog();
   await filter("全部");
@@ -834,6 +886,14 @@ try {
   // A legacy PDF with no language / OCR metadata keeps the original page label.
   await table.getByText("第 2–3 页", { exact: true }).waitFor();
   await capture("table");
+  await click("查看", records.filter({ hasText: "境外结算账户.pdf" }));
+  await openProof();
+  await proofBody.getByText("葡萄牙语 · 拉丁字母 OCR").waitFor();
+  await proofBody.getByText("-350.00", { exact: true }).waitFor();
+  await proofToggle.getByText("已确认").waitFor();
+  await capture("proof-legacy");
+  await dialog.locator(".ant-modal-close").click();
+  await noDialog();
   await click("更多操作", records.filter({ hasText: "境外结算账户.pdf" }));
   await menu("重新识别整份原件");
   await dialog.getByText(/不能整份重新识别/).waitFor();
@@ -926,11 +986,46 @@ try {
   await click("放大原件", dialog);
   await click("125%", dialog);
   await capture("review");
+  const actionsBeforeProof = callsFor("lite_action").length;
+  await openProof();
+  await proofToggle.getByText("待复核").waitFor();
+  for (const detail of [
+    "工作表 1",
+    "中文 · Excel 原文",
+    "示例银行",
+    "USD",
+    day,
+    "001-234-560-007",
+    "账号有多种写法，请核对台账",
+    "月度汇总表 → 期末余额标签",
+    "取结单日对应的期末余额",
+    "期初余额加收入、减支出，与识别期末一致。",
+  ])
+    await proofBody.getByText(detail, { exact: true }).waitFor();
+  assert.deepEqual(await proof.locator(".proof-amounts dd").allTextContents(), [
+    "8,960.00",
+    "83.50",
+    "0.00",
+    "9,043.50",
+    "9,043.50",
+    "未提供",
+  ]);
+  await proofBody.locator(".proof-line").last().waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await capture("proof");
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await proofToggle.click();
+  assert.equal(callsFor("lite_action").length, actionsBeforeProof);
+  assert.equal(await field("余额", dialog).inputValue(), "");
   const identity = dialog.locator(".review-identity");
   const suggestion = dialog.locator(".suggested-accounts button").first();
   assert.match(await identity.innerText(), /示例公司[\s\S]*USD/);
   assert.match(await suggestion.innerText(), /示例有限公司[\s\S]*USD/);
   await field("开户行", dialog).fill("示例银行西区");
+  await openProof();
+  await proofBody.getByText("下方依据不含本次尚未保存的修改。").waitFor();
+  await proofBody.getByText("示例银行", { exact: true }).waitFor();
+  await proofToggle.click();
   await click("000123456007", dialog);
   assert.equal(await field("账号", dialog).inputValue(), "000123456007");
   await field("账号", dialog).fill(localNumber);
@@ -1057,6 +1152,15 @@ try {
   const balanceBefore = await field("余额", dialog).inputValue();
   const dateBefore = await field("日期", dialog).inputValue();
   await page.setViewportSize({ width: 1060, height: 650 });
+  await openProof();
+  await proofBody.getByText("人工确认台账账户").waitFor();
+  await proofBody.getByText("示例银行", { exact: true }).waitFor();
+  await proofBody.getByText(/^已人工确认/).waitFor();
+  await proofBody.getByText(/确认前的提示.*请核实收款账号及期末余额/).waitFor();
+  await proofBody.getByText(day, { exact: true }).waitFor();
+  assert.equal(dateBefore, "2026-10-31");
+  assert.equal(await field("开户行", dialog).inputValue(), "示例银行西区");
+  await proofToggle.click();
   await dialog.locator(".pick-known").click();
   const choice = page
     .locator(".ant-select-item-option-content")

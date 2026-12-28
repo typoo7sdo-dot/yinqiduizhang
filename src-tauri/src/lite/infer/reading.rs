@@ -221,6 +221,7 @@ pub(super) fn complete(row: &mut Row, lines: &[&str], p: Period) {
             .iter()
             .all(|s| s != "期初余额加贷方减借方与摘要期末余额不符")
     {
+        row.proof.balance_basis = "原件明确列出的期末余额".into();
         row.balance = explicit[0].to_string();
     }
     if let Some((day, balance, evidence)) = p.last {
@@ -229,6 +230,7 @@ pub(super) fn complete(row: &mut Row, lines: &[&str], p: Period) {
         }
         if row.balance.is_empty() && row.candidates.is_empty() {
             add(&mut row.candidates, balance.clone());
+            row.proof.balance_basis = "末笔流水的余额列，仅作候选".into();
             row.balance = balance;
             add(&mut row.issues, "仅从流水末笔读取余额，请核实账期和余额列");
             add(&mut row.evidence, evidence)

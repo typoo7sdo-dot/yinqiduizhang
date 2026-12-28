@@ -123,6 +123,8 @@ fn balance(r: &mut Row, day: Option<NaiveDate>, n: Option<Decimal>) {
     }
 }
 fn verify(r: &mut Row, opening: Option<Decimal>, paid: Option<Decimal>, received: Option<Decimal>) {
+    r.proof
+        .totals(opening, received, paid.map(|d| d.abs()), money(&r.balance));
     if let Some(v) = opening {
         r.opening = v.to_string()
     }

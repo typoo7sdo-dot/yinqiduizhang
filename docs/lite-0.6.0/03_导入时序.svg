@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1080" viewBox="0 0 1800 1080" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif"><title>图 3　普通新增文件的时序。跳过请求只能在保存开始前生效</title><rect width="100%" height="100%" fill="white"/>
+<rect x="12" y="5" width="374" height="116" rx="18" fill="#12374B"/>
+<text x="199.0" y="76.6" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="40">桌面窗口</text>
+<polyline points="199,131 199,1067" stroke="#A0B9C3" stroke-width="4" fill="none" stroke-dasharray="16,14"/>
+<rect x="486" y="5" width="374" height="116" rx="18" fill="#05685D"/>
+<text x="673.0" y="76.6" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="40">Rust 主进程</text>
+<polyline points="673,131 673,1067" stroke="#A0B9C3" stroke-width="4" fill="none" stroke-dasharray="16,14"/>
+<rect x="953" y="5" width="374" height="116" rx="18" fill="#E8F1F8"/>
+<text x="1140.0" y="76.6" text-anchor="middle" fill="#12374B" font-weight="700" font-size="40">工作进程</text>
+<polyline points="1140,131 1140,1067" stroke="#A0B9C3" stroke-width="4" fill="none" stroke-dasharray="16,14"/>
+<rect x="1418" y="5" width="374" height="116" rx="18" fill="#FCF0D8"/>
+<text x="1605.0" y="76.6" text-anchor="middle" fill="#825110" font-weight="700" font-size="40">项目目录</text>
+<polyline points="1605,131 1605,1067" stroke="#A0B9C3" stroke-width="4" fill="none" stroke-dasharray="16,14"/>
+<polyline points="205,223 666,223" stroke="#12374B" stroke-width="5" fill="none" />
+<polygon points="666,223 645,234 645,211" fill="#12374B"/>
+<text x="436.0" y="192.6" text-anchor="middle" fill="#12374B" font-weight="700" font-size="34">提交本份令牌</text>
+<polyline points="679,341 1133,341" stroke="#12374B" stroke-width="5" fill="none" />
+<polygon points="1133,341 1112,352 1112,329" fill="#12374B"/>
+<text x="906.5" y="310.6" text-anchor="middle" fill="#12374B" font-weight="700" font-size="34">启动并传入 Doc</text>
+<polyline points="1134,459 680,459" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="680,459 700,447 700,470" fill="#05685D"/>
+<text x="906.5" y="428.6" text-anchor="middle" fill="#05685D" font-weight="700" font-size="34">页码与处理阶段</text>
+<polyline points="667,577 206,577" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="206,577 226,565 226,588" fill="#05685D"/>
+<text x="436.0" y="546.6" text-anchor="middle" fill="#05685D" font-weight="700" font-size="34">更新进度</text>
+<polyline points="1134,695 680,695" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="680,695 700,683 700,706" fill="#05685D"/>
+<text x="906.5" y="664.6" text-anchor="middle" fill="#05685D" font-weight="700" font-size="34">返回完整 Pages</text>
+<polyline points="679,813 1598,813" stroke="#12374B" stroke-width="5" fill="none" />
+<polygon points="1598,813 1577,824 1577,801" fill="#12374B"/>
+<rect x="779.0" y="747" width="720" height="60" rx="0" fill="#FFFFFF"/>
+<text x="1139.0" y="782.6" text-anchor="middle" fill="#12374B" font-weight="700" font-size="34">解析、保留依据，核准后归档并提交</text>
+<polyline points="1599,931 680,931" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="680,931 700,919 700,942" fill="#05685D"/>
+<rect x="779.0" y="865" width="720" height="60" rx="0" fill="#FFFFFF"/>
+<text x="1139.0" y="900.6" text-anchor="middle" fill="#05685D" font-weight="700" font-size="34">返回本份保存结果</text>
+<polyline points="667,1049 206,1049" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="206,1049 226,1037 226,1060" fill="#05685D"/>
+<text x="436.0" y="1018.6" text-anchor="middle" fill="#05685D" font-weight="700" font-size="34">返回新增数</text>
+</svg>

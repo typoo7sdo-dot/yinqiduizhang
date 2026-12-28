@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1260" viewBox="0 0 1800 1260" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif"><title>图 7　亚洲规则、原有分支与复核证据的衔接。标识和数值分别核实</title><rect width="100%" height="100%" fill="white"/>
+<rect x="6" y="5" width="1788" height="142" rx="18" fill="#12374B"/>
+<text x="900.0" y="63.1" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="43">先区分输入类型与单据用途</text>
+<text x="900.0" y="119.7" text-anchor="middle" fill="#FFFFFF" font-weight="400" font-size="36">PDF 保留页序，XLSX 逐表处理。网页仅接受专用日结。</text>
+<polyline points="264,151 264,219" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="264,219 252,198 275,198" fill="#52778A"/>
+<polyline points="900,151 900,219" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="900,219 888,198 911,198" fill="#52778A"/>
+<polyline points="1536,151 1536,219" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="1536,219 1524,198 1547,198" fill="#52778A"/>
+<rect x="5" y="226" width="518" height="184" rx="18" fill="#FCF0D8"/>
+<text x="264.0" y="278.9" text-anchor="middle" fill="#825110" font-weight="700" font-size="41">非账单</text>
+<text x="264.0" y="333.6" text-anchor="middle" fill="#355569" font-weight="400" font-size="34">调节表、台账等</text>
+<text x="264.0" y="386.6" text-anchor="middle" fill="#355569" font-weight="400" font-size="34">跳过并记录原因</text>
+<rect x="641" y="226" width="518" height="184" rx="18" fill="#E2F4EF"/>
+<text x="900.0" y="278.9" text-anchor="middle" fill="#05685D" font-weight="700" font-size="41">亚洲专用规则</text>
+<text x="900.0" y="333.6" text-anchor="middle" fill="#355569" font-weight="400" font-size="34">thai → west → eastern</text>
+<text x="900.0" y="386.6" text-anchor="middle" fill="#355569" font-weight="400" font-size="34">先验银行与版式</text>
+<rect x="1277" y="226" width="518" height="184" rx="18" fill="#E8F1F8"/>
+<text x="1536.0" y="278.9" text-anchor="middle" fill="#12374B" font-weight="700" font-size="41">专用网页</text>
+<text x="1536.0" y="333.6" text-anchor="middle" fill="#355569" font-weight="400" font-size="34">按日结结构提取</text>
+<text x="1536.0" y="386.6" text-anchor="middle" fill="#355569" font-weight="400" font-size="34">不接受任意网页</text>
+<polyline points="900,413 900,520" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="900,520 888,499 911,499" fill="#52778A"/>
+<text x="1014" y="474.9" text-anchor="middle" fill="#355569" font-weight="400" font-size="32">未命中</text>
+<rect x="450" y="528" width="900" height="146" rx="18" fill="#E8F1F8"/>
+<text x="900.0" y="588.4" text-anchor="middle" fill="#12374B" font-weight="700" font-size="41">原有规则与通用提取</text>
+<text x="900.0" y="643.1" text-anchor="middle" fill="#355569" font-weight="400" font-size="34">按输入类型匹配区域、欧洲、多语摘要或表头</text>
+<polyline points="641,355 586,355 586,462 302,462 302,776" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="302,776 290,755 313,755" fill="#05685D"/>
+<text x="402" y="511.5" text-anchor="middle" fill="#05685D" font-weight="400" font-size="31">有记录</text>
+<polyline points="900,679 900,776" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="900,776 888,755 911,755" fill="#52778A"/>
+<polyline points="1536,415 1536,776" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="1536,776 1524,755 1547,755" fill="#52778A"/>
+<rect x="6" y="782" width="1788" height="164" rx="18" fill="#E2F4EF"/>
+<text x="900.0" y="851.6" text-anchor="middle" fill="#05685D" font-weight="700" font-size="43">保留识别事实与缺项</text>
+<text x="900.0" y="906.9" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">银行原文、来源页、规则、账号、候选余额、期初与收支、识别期末、复算结果</text>
+<polyline points="445,950 445,1034" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="445,1034 433,1013 456,1013" fill="#05685D"/>
+<polyline points="1355,950 1355,1034" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="1355,1034 1343,1013 1366,1013" fill="#05685D"/>
+<rect x="5" y="1040" width="857" height="205" rx="18" fill="#E8F1F8"/>
+<text x="433.5" y="1102.4" text-anchor="middle" fill="#12374B" font-weight="700" font-size="41">账户与状态</text>
+<text x="433.5" y="1158.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">台账、别名和格式记忆用于归属</text>
+<text x="433.5" y="1212.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">另查日期、冲突与日结连续性</text>
+<rect x="938" y="1040" width="857" height="205" rx="18" fill="#05685D"/>
+<text x="1366.5" y="1102.4" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="41">复核与交付</text>
+<text x="1366.5" y="1158.4" text-anchor="middle" fill="#FFFFFF" font-weight="400" font-size="35">对照原件与已存金额，保留人工值</text>
+<text x="1366.5" y="1212.4" text-anchor="middle" fill="#FFFFFF" font-weight="400" font-size="35">仅导出当月满足条件的记录</text>
+<polyline points="867,1142 932,1142" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="932,1142 911,1153 911,1130" fill="#05685D"/>
+</svg>

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1298" viewBox="0 0 1800 1298" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif"><title>图 2　轻量版系统架构。主进程掌握项目写入权，工作进程负责本次原件解码</title><rect width="100%" height="100%" fill="white"/>
+<rect x="4" y="5" width="1792" height="154" rx="18" fill="#12374B"/>
+<text x="900.0" y="70.0" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="44">用户工作台    ·    React 19 与 TypeScript</text>
+<text x="900.0" y="124.9" text-anchor="middle" fill="#FFFFFF" font-weight="400" font-size="35">项目和月份　　对账单列表　　账户台账　　原件与依据　　导出提示</text>
+<polyline points="413,164 413,264" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="413,264 401,243 424,243" fill="#52778A"/>
+<polyline points="1387,264 1387,164" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="1387,164 1398,184 1375,184" fill="#52778A"/>
+<text x="900" y="229.2" text-anchor="middle" fill="#12374B" font-weight="400" font-size="36">16 个 Tauri 命令　 /　 快照、回执与进度事件</text>
+<rect x="4" y="270" width="1792" height="164" rx="18" fill="#E8F1F8"/>
+<text x="900.0" y="340.0" text-anchor="middle" fill="#12374B" font-weight="700" font-size="44">Rust 主进程    ·    桌面入口与活动项目</text>
+<text x="900.0" y="394.9" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">Desk 管理会话、选件与修订检查。Imports 单独处理当前文件取消。</text>
+<polyline points="445,439 445,524" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="445,524 433,503 456,503" fill="#52778A"/>
+<polyline points="1355,439 1355,524" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="1355,524 1343,503 1366,503" fill="#52778A"/>
+<rect x="4" y="531" width="857" height="179" rx="18" fill="#E2F4EF"/>
+<text x="432.5" y="608.5" text-anchor="middle" fill="#05685D" font-weight="700" font-size="44">业务计算与复核</text>
+<text x="432.5" y="663.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">版式分派、识别依据、归属与收件、导出</text>
+<rect x="939" y="531" width="857" height="179" rx="18" fill="#E8F1F8"/>
+<text x="1367.5" y="608.5" text-anchor="middle" fill="#12374B" font-weight="700" font-size="44">同一程序的工作进程</text>
+<text x="1367.5" y="663.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">--worker --progress</text>
+<polyline points="938,620 866,620" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="866,620 886,608 886,631" fill="#05685D"/>
+<polyline points="436,715 436,794" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="436,794 424,773 447,773" fill="#52778A"/>
+<polyline points="1365,715 1365,794" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="1365,794 1353,773 1376,773" fill="#52778A"/>
+<rect x="4" y="799" width="857" height="177" rx="18" fill="#E2F4EF"/>
+<text x="432.5" y="875.5" text-anchor="middle" fill="#05685D" font-weight="700" font-size="44">项目存取与写入校验</text>
+<text x="432.5" y="930.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">SQLite 事务、档案指纹、临时文件发布</text>
+<rect x="939" y="799" width="857" height="177" rx="18" fill="#E8F1F8"/>
+<text x="1367.5" y="875.5" text-anchor="middle" fill="#12374B" font-weight="700" font-size="44">本地解码与文字识别</text>
+<text x="1367.5" y="930.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">PDFium、ONNX、Calamine、网页文本</text>
+<polyline points="436,982 436,1068" stroke="#05685D" stroke-width="5" fill="none" />
+<polygon points="436,1068 424,1047 447,1047" fill="#05685D"/>
+<polyline points="1365,1068 1365,982" stroke="#825110" stroke-width="5" fill="none" />
+<polygon points="1365,982 1376,1002 1353,1002" fill="#825110"/>
+<rect x="4" y="1074" width="857" height="213" rx="18" fill="#05685D"/>
+<text x="432.5" y="1168.5" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="44">项目文件夹</text>
+<text x="432.5" y="1223.4" text-anchor="middle" fill="#FFFFFF" font-weight="400" font-size="35">数据库、原件、台账、结果和备份</text>
+<rect x="939" y="1074" width="857" height="213" rx="18" fill="#FCF0D8"/>
+<text x="1367.5" y="1168.5" text-anchor="middle" fill="#825110" font-weight="700" font-size="44">本次文件与程序资源</text>
+<text x="1367.5" y="1223.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">按路径读入原件和离线模型</text>
+</svg>

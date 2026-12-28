@@ -225,7 +225,7 @@ fn local_batch() -> Res<()> {
         assert_eq!((seen, errors, skipped), (31, 0, 0));
         assert_eq!(snap.rows.len(), 42);
     } else {
-        assert_eq!((seen, errors, skipped), (99, 1, 3));
+        assert_eq!((seen, errors, skipped), (99, 0, 4));
         assert_eq!(snap.rows.iter().filter(|r| r.daily).count(), 46);
         assert_eq!(hist, 40);
     }

@@ -79,7 +79,7 @@ function Office() {
             </span>
           )}
         </span>
-        <span role="status">{busy || "v0.5.1"}</span>
+        <span role="status">{busy || "v0.6.0"}</span>
       </footer>
       {data && manage && (
         <Accounts

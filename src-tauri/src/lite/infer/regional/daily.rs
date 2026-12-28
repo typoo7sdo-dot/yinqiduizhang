@@ -146,6 +146,7 @@ pub(super) fn read(s: &str) -> Option<Row> {
     let mut calc = None;
     if let Some(c) = rx!(r"PROMET *: *(\S+) +(\S+)").captures(h) {
         if h.contains("NA TERET U KORIST") {
+            r.proof.totals(opening, euro(&c[2]), euro(&c[1]), closing);
             calc = opening.and_then(|o| o.checked_sub(euro(&c[1])?)?.checked_add(euro(&c[2])?));
         }
         add(&mut r.evidence, c[0].to_owned())

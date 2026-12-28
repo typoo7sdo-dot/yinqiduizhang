@@ -117,6 +117,7 @@ fn compatible(r: &Row, a: &Account) -> bool {
 
 pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
     row.matched.clear();
+    row.proof.identity.clear();
     row.suggested.clear();
     row.account.clone_from(&row.raw_account);
     row.bank.clone_from(&row.raw_bank);
@@ -180,6 +181,14 @@ pub(super) fn suggest(row: &mut Row, accounts: &[Account], rules: &[Rule]) {
     if direct.len() == 1 {
         let id = direct.first().unwrap();
         let account = accounts.iter().find(|a| &a.id == id).unwrap();
+        row.proof.identity = if !raw.is_empty() && norm(&account.account) == raw {
+            "原件账号与台账账号一致"
+        } else if learned.contains(id) {
+            "已确认的版式与账号对应关系"
+        } else {
+            "原件其他标识或台账别名唯一匹配"
+        }
+        .into();
         row.matched.clone_from(id);
         row.account.clone_from(&account.account);
         if !account.bank.is_empty() {

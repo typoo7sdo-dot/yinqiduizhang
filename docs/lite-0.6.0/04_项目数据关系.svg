@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1015" viewBox="0 0 1800 1015" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif"><title>图 4　项目数据关系。实线表示表约束或数据包含，虚线表示业务关联</title><rect width="100%" height="100%" fill="white"/>
+<rect x="5" y="4" width="1790" height="154" rx="18" fill="#12374B"/>
+<text x="900.0" y="69.0" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="44">lite_project    ·    每个项目一条</text>
+<text x="900.0" y="123.9" text-anchor="middle" fill="#FFFFFF" font-weight="400" font-size="35">id 标识项目　　rev 检查版本　　last 指向当前月　　shared 保存共享数据</text>
+<polyline points="417,163 417,246" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="417,246 405,225 428,225" fill="#52778A"/>
+<polyline points="1384,163 1384,246" stroke="#52778A" stroke-width="5" fill="none" stroke-dasharray="16,14"/>
+<polygon points="1384,246 1372,225 1395,225" fill="#52778A"/>
+<rect x="5" y="251" width="833" height="221" rx="18" fill="#E2F4EF"/>
+<text x="421.5" y="322.5" text-anchor="middle" fill="#05685D" font-weight="700" font-size="44">shared 中的对象</text>
+<text x="421.5" y="377.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">accounts 账户　　rules 规则</text>
+<text x="421.5" y="431.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">scopes 按月应收范围</text>
+<rect x="958" y="251" width="836" height="221" rx="18" fill="#E8F1F8"/>
+<text x="1376.0" y="322.5" text-anchor="middle" fill="#12374B" font-weight="700" font-size="44">lite_month    ·    每月一条</text>
+<text x="1376.0" y="377.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">month 月份　　entries 记录数组</text>
+<text x="1376.0" y="431.4" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">raw 含识别事实，review 含人工值</text>
+<polyline points="955,359 844,359" stroke="#52778A" stroke-width="5" fill="none" stroke-dasharray="16,14"/>
+<polygon points="844,359 864,347 864,370" fill="#52778A"/>
+<polyline points="1380,477 1380,577" stroke="#52778A" stroke-width="5" fill="none" />
+<polygon points="1380,577 1368,556 1391,556" fill="#52778A"/>
+<rect x="958" y="584" width="836" height="196" rx="18" fill="#E8F1F8"/>
+<text x="1376.0" y="670.0" text-anchor="middle" fill="#12374B" font-weight="700" font-size="44">lite_source    ·    每份一条</text>
+<text x="1376.0" y="724.9" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">source 指纹　　month 月份　　path 路径</text>
+<rect x="5" y="584" width="833" height="196" rx="18" fill="#FCF0D8"/>
+<text x="421.5" y="670.0" text-anchor="middle" fill="#825110" font-weight="700" font-size="44">lite_skipped    ·    按月忽略</text>
+<text x="421.5" y="724.9" text-anchor="middle" fill="#355569" font-weight="400" font-size="35">month 与 source 合并为主键</text>
+<polyline points="954,685 844,685" stroke="#52778A" stroke-width="5" fill="none" stroke-dasharray="16,14"/>
+<polygon points="844,685 864,673 864,696" fill="#52778A"/>
+<rect x="5" y="840" width="1789" height="166" rx="18" fill="#05685D"/>
+<text x="899.5" y="911.0" text-anchor="middle" fill="#FFFFFF" font-weight="700" font-size="44">业务快照合并原件证据、人工值与台账归属</text>
+<text x="899.5" y="965.9" text-anchor="middle" fill="#FFFFFF" font-weight="400" font-size="35">同一户的多行只贡献一次收件。导出资格仍逐条检查。</text>
+</svg>

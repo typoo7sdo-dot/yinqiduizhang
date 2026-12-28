@@ -481,7 +481,7 @@ impl Library {
             ..Default::default()
         };
         let pg = extract(&doc)?;
-        let rows = infer::extract(&doc, &pg)?;
+        let rows = infer::extract_month(&doc, &pg, &self.month)?;
         if rows.is_empty() {
             return Err("没有可用的新结果，已保留原记录".into());
         }
@@ -589,7 +589,33 @@ impl Library {
         }
         let html = is_html(file);
         if !html {
-            changes::check_type(path)?;
+            if let Err(e) = changes::check_type(path) {
+                if e.contains("E-SafeNet") {
+                    return Ok(ReadResult::skip(
+                        "待解密重测 · 文件受 E-SafeNet 保护，请导入有权读取的副本",
+                    ));
+                }
+                if file.to_ascii_lowercase().ends_with(".xlsx") && e.contains("原件加密") {
+                    use std::io::Read;
+                    let mut signature = [0u8; 8];
+                    if fs::File::open(path)
+                        .and_then(|mut f| f.read_exact(&mut signature))
+                        .is_ok()
+                    {
+                        if signature.starts_with(&[0x62, 0x14, 0x23, 0x65]) {
+                            return Ok(ReadResult::skip(
+                                "待解密重测 · 疑似受保护的工作簿，请核实并重新导入可读取的副本",
+                            ));
+                        }
+                        if signature == [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1] {
+                            return Ok(ReadResult::skip(
+                                "待核实 · 疑似加密或旧版 Excel，请确认格式并重新导入可读取的 XLSX",
+                            ));
+                        }
+                    }
+                }
+                return Err(e);
+            }
         } else if path.metadata().map_err(err)?.len() > 16 * 1024 * 1024 {
             return Err("单个网页文件超过 16 MB，请分拆后重试".into());
         }
@@ -657,8 +683,11 @@ impl Library {
             selected: true,
             ..Default::default()
         };
-        let pages = extract(&doc)?;
-        let rows = infer::extract(&doc, &pages)?;
+        let pages = match extract(&doc) {
+            Err(msg) if msg.starts_with("待解密重测") => return Ok(ReadResult::skip(&msg)),
+            result => result?,
+        };
+        let rows = infer::extract_month(&doc, &pages, &self.month)?;
         if rows.is_empty() {
             return Ok(ReadResult::skip("内容不属于银行对账单"));
         }

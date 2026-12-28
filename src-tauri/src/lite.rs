@@ -17,10 +17,14 @@ pub(crate) fn is_html(path: &str) -> bool {
     lower.ends_with(".htm") || lower.ends_with(".html")
 }
 #[cfg(test)]
+mod acceptance;
+#[cfg(test)]
 mod field_test;
 mod identity_register;
 pub(crate) mod import_progress;
 mod infer;
+mod proof;
+use proof::Proof;
 #[cfg(test)]
 mod multilingual_tests;
 mod output;
@@ -76,6 +80,7 @@ pub(crate) use store::{selected_files, Library};
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Row {
+    pub proof: Proof,
     /// Observed facts, never used to transfer amounts or bind an account.
     pub language: String,
     pub ocr_profile: String,
@@ -365,6 +370,7 @@ impl Book {
         let mut groups = HashMap::<(String, String), Vec<usize>>::new();
         for e in &self.entries {
             let mut row = self.identify(e);
+            proof::describe(&mut row, &e.raw, e.review.is_some());
             row.period.clone_from(&self.month);
             if e.review.is_none() && row.issues.is_empty() {
                 for check in [

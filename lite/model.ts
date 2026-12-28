@@ -1,4 +1,23 @@
+// Values observed by the recognizer. Keep these separate from the saved
+// accounting fields and from the user's unsaved review draft.
+export type RecognitionProof = {
+  route: string;
+  balance_basis: string;
+  identity: string;
+  opening: string;
+  credit: string;
+  debit: string;
+  closing: string;
+  computed: string;
+  verification: string;
+  reviewed: boolean;
+  source_date?: string;
+  source_currency?: string;
+  source_issues?: string[];
+};
+
 export type Entry = {
+  proof?: RecognitionProof;
   language?: string;
   ocr_profile?: string;
   identifiers?: string[];
@@ -214,6 +233,10 @@ const languageNames = new Map([
   ["ar", "阿拉伯语"],
   ["th", "泰语"],
   ["vi", "越南语"],
+  ["ja", "日语"],
+  ["ko", "韩语"],
+  ["ms", "马来语"],
+  ["id", "印度尼西亚语"],
   ["mixed", "多语种"],
 ]);
 

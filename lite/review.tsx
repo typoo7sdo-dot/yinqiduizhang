@@ -23,6 +23,7 @@ import {
 } from "./model";
 import type { Desk } from "./use-desk";
 import { Preview } from "./preview";
+import { RecognitionDetails } from "./recognition-details";
 import { useRecordAction } from "./ledger";
 
 type Props = {
@@ -129,11 +130,11 @@ export function Review({ data, desk, row, append, close, next }: Props) {
   const confirmPeriod = crossed && confirmedDate === draft.date;
   const needsConfirmation =
     (crossed && !confirmPeriod) || (earlyEnd && confirmedEnd !== draft.date);
-  const edited =
+  const valuesChanged =
     JSON.stringify(draft) !== JSON.stringify(initial) ||
-    accountId !== initialId ||
-    remember !== originalRemember ||
-    (learn && labelCount > 0);
+    accountId !== initialId;
+  const edited =
+    valuesChanged || remember !== originalRemember || (learn && labelCount > 0);
   const excluded = row.status === "excluded";
   const busy = !!desk.busy;
   const action = useRecordAction(desk, data);
@@ -327,6 +328,9 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   ))}
                 </div>
               </div>
+            )}
+            {!append && (
+              <RecognitionDetails row={row} valuesChanged={valuesChanged} />
             )}
             <div className="field-pair">
               <div>
@@ -664,16 +668,6 @@ export function Review({ data, desk, row, append, close, next }: Props) {
                   </div>
                 )}
               </div>
-            )}
-            {!append && row.evidence.length > 0 && (
-              <details className="evidence">
-                <summary>识别原文</summary>
-                {row.evidence.map((line, i) => (
-                  <div className="break" dir="auto" key={i}>
-                    {line}
-                  </div>
-                ))}
-              </details>
             )}
           </div>
           <div className="split review-footer">

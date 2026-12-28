@@ -108,7 +108,7 @@ export function Empty({ desk }: { desk: Desk }) {
   );
 }
 
-function StateLabel({ row: r }: { row: Entry }) {
+export function StateLabel({ row: r }: { row: Entry }) {
   const s = status(r);
   const [Icon, label] =
     s === "history"

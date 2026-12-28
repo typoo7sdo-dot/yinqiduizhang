@@ -28,6 +28,39 @@ impl Drop for Temp {
 }
 
 #[test]
+fn protected_inputs_do_not_commit_and_can_be_retried() -> Res<()> {
+    let tmp = Temp::new()?;
+    let lib = LiteProject::create(&tmp.0, "proof")?.select("2026-11")?;
+    let before = lib.snapshot()?.rev;
+    let x = tmp.0.join("demo.xlsx");
+    let pdf = tmp.0.join("demo.pdf");
+    for b in [
+        &b"\x62\x14\x23\x65\x00\x00\x00\x00"[..],
+        b"sample E-SafeNet",
+    ] {
+        fs::write(&x, b).map_err(err)?;
+        let result = lib.read(&x, |_| panic!("protected input sent to parser"))?;
+        assert_eq!(result.added, 0);
+        assert!(result.message.starts_with("待解密重测"));
+    }
+    fs::write(&pdf, b"%PDF-protected").map_err(err)?;
+    let result = lib.read(&pdf, |_| Err("待解密重测 · PDF 需要密码".into()))?;
+    assert_eq!(result.added, 0);
+    assert!(result.message.starts_with("待解密重测"));
+    assert!(lib.read(&pdf, |_| Err("corrupt".into())).is_err());
+    assert_eq!(lib.snapshot()?.rev, before);
+    let ok = fixture(&tmp.0, "retry", "00000234567", "0.00", "2026-11-30")?;
+    fs::copy(ok, &x).map_err(err)?;
+    assert_eq!(lib.read(&x, local)?.added, 1);
+    let snapshot = lib.snapshot()?;
+    let r = &snapshot.rows[0];
+    assert_eq!(r.proof.source_date, r.date);
+    assert_eq!(r.proof.closing, r.balance);
+    assert!(!r.proof.route.is_empty());
+    Ok(())
+}
+
+#[test]
 fn ledger_numbers_and_dates_are_explicit() {
     assert_eq!(balance("-1,100.00").unwrap(), "-1100.00");
     assert_eq!(balance("0").unwrap(), "0");
@@ -117,6 +150,9 @@ fn account_memory_uses_the_new_statement_and_survives_restart() -> Res<()> {
     )?;
     assert_eq!((s.accounts.len(), s.rules.len()), (1, 1));
     assert_eq!(s.rows[0].status, "confirmed");
+    assert!(s.rows[0].proof.reviewed);
+    assert_eq!(s.rows[0].proof.source_date, "2026-11-30");
+    assert_eq!(s.rows[0].raw_account, "000123456789");
     let s = lib.action(
         s.rev,
         Action {
@@ -133,6 +169,10 @@ fn account_memory_uses_the_new_statement_and_survives_restart() -> Res<()> {
     assert_eq!(t.rows[0].account, "00123456789");
     assert_eq!(t.rows[0].matched, t.accounts[0].id);
     assert_eq!(t.rows[0].date, "2026-10-31");
+    assert_eq!(t.rows[0].proof.source_date, "2026-10-31");
+    assert!(!t.rows[0].proof.reviewed);
+    assert!(!t.rows[0].proof.identity.is_empty());
+    assert_eq!(amount(&t.rows[0].proof.closing), amount("0"));
     assert_eq!(amount(&t.rows[0].balance), amount("0"));
     assert_eq!(t.rows[1].account, "000123456799");
     assert_eq!(amount(&t.rows[1].balance), amount("-54.12"));

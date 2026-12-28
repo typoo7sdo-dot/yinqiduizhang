@@ -340,6 +340,7 @@ impl Summary {
             r.balance.clear();
         }
         r.evidence = self.evidence;
+        r.proof.totals(start, income, debit.map(|d| d.abs()), close);
         match (start, income, debit, close) {
             (Some(o), Some(cr), Some(dr), Some(n)) => {
                 if cr.is_sign_negative()
